@@ -227,6 +227,23 @@ a:hover {
     color: var(--fg);
 }
 
+.theme-btn:focus:not(:focus-visible),
+.menu-btn:focus:not(:focus-visible),
+.toc-fab:focus:not(:focus-visible),
+.toc-sheet-close:focus:not(:focus-visible),
+.copy-btn:focus:not(:focus-visible) {
+    outline: none;
+}
+
+.theme-btn:focus-visible,
+.menu-btn:focus-visible,
+.toc-fab:focus-visible,
+.toc-sheet-close:focus-visible,
+.copy-btn:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
 .theme-btn {
     margin-left: auto;
 }
@@ -293,16 +310,15 @@ html[data-theme="dark"] .theme-btn .icon-moon {
 
 .nav-section {
     display: block;
-    padding: 4px 10px;
-    color: var(--fg-faint);
-    font-size: 12px;
+    padding: 4px 10px 6px;
+    color: var(--fg);
+    font-size: 13px;
     font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    letter-spacing: 0.04em;
 }
 
 .nav-section:hover {
-    color: var(--fg);
+    color: var(--accent-strong);
     text-decoration: none;
 }
 
@@ -317,8 +333,14 @@ html[data-theme="dark"] .theme-btn .icon-moon {
     padding: 5px 10px;
     border-radius: 6px;
     color: var(--fg-soft);
-    font-size: 15px;
+    font-size: 14.5px;
     line-height: 1.45;
+}
+
+.nav-list > .nav-item {
+    color: var(--fg);
+    font-size: 14.5px;
+    font-weight: 600;
 }
 
 .nav-item:hover {
@@ -341,7 +363,7 @@ html[data-theme="dark"] .theme-btn .icon-moon {
 }
 
 .sidebar-foot a {
-    color: var(--fg-faint);
+    color: var(--fg-soft);
 }
 
 .main {
@@ -572,6 +594,8 @@ html[data-theme="dark"] .theme-btn .icon-moon {
     font-variant-ligatures: none;
     font-size: 0.9em;
     word-break: break-word;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
 }
 
 /* 代码块 */
@@ -708,7 +732,7 @@ html[data-theme="dark"] .theme-btn .icon-moon {
     font-family: var(--font-sans);
     font-size: 12px;
     cursor: pointer;
-    opacity: 0;
+    opacity: 0.48;
     transition: opacity 0.15s;
 }
 
@@ -908,9 +932,15 @@ html[data-theme="dark"] .theme-btn .icon-moon {
 
 .card-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-    gap: 14px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
     margin-top: 24px;
+}
+
+@media (max-width: 640px) {
+    .card-grid {
+        grid-template-columns: 1fr;
+    }
 }
 
 .card {

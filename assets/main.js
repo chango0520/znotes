@@ -170,8 +170,12 @@
             ticking = false;
             var pos = window.scrollY + 90;
             var current = targets[0];
-            for (var i = 0; i < targets.length; i++) {
-                if (targets[i].el.offsetTop <= pos) current = targets[i];
+            if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 40) {
+                current = targets[targets.length - 1];
+            } else {
+                for (var i = 0; i < targets.length; i++) {
+                    if (targets[i].el.offsetTop <= pos) current = targets[i];
+                }
             }
             links.forEach(function (a) {
                 var id = decodeURIComponent(a.getAttribute("href").slice(1));
