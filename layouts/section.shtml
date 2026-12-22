@@ -1,0 +1,26 @@
+<extend template="base.shtml">
+<title id="title" :text="$page.title.suffix(' · ', $site.title)"></title>
+<main id="main" class="main">
+    <article class="doc">
+        <header class="doc-head">
+            <div class="crumbs">
+                <a href="$site.page('').link()">首页</a>
+                <span class="sep">/</span>
+                <span :text="$page.title"></span>
+            </div>
+            <h1 class="doc-title" :text="$page.title"></h1>
+            <p class="doc-desc" :if="$page.description.len().gt(0)" :text="$page.description"></p>
+        </header>
+        <div class="prose" :if="$page.content().len().gt(0)">
+            <div :html="$page.content()"></div>
+        </div>
+        <div class="card-grid">
+            <div :loop="$page.subpages()">
+                <a class="card" href="$loop.it.link()">
+                    <span class="card-title" :text="$loop.it.title"></span>
+                    <span class="card-desc" :text="$loop.it.description"></span>
+                </a>
+            </div>
+        </div>
+    </article>
+</main>

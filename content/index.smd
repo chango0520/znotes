@@ -1,0 +1,11 @@
+---
+.title = "ZNotes",
+.description = "Zig 学习笔记 · 持续更新",
+.date = .date("2026-12-22T00:00:00"),
+.layout = "home.shtml",
+---
+
+欢迎来到 **ZNotes**——我学习 Zig 时整理的知识笔记。
+
+本站用 Zig 编写的静态站生成器 [Zine](https://zine-ssg.io/) 构建，源码在
+[chango0520/znotes](https://github.com/chango0520/znotes)，每次 push 自动部署。

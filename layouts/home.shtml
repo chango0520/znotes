@@ -1,0 +1,21 @@
+<extend template="base.shtml">
+<title id="title" :text="$site.title"></title>
+<main id="main" class="main">
+    <article class="doc home">
+        <header class="doc-head">
+            <h1 class="doc-title" :text="$site.title"></h1>
+            <p class="doc-desc" :text="$page.description"></p>
+        </header>
+        <div class="prose" :if="$page.content().len().gt(0)">
+            <div :html="$page.content()"></div>
+        </div>
+        <div class="card-grid">
+            <div :loop="$page.subpages()">
+                <a class="card" href="$loop.it.link()">
+                    <span class="card-title" :text="$loop.it.title"></span>
+                    <span class="card-desc" :text="$loop.it.description"></span>
+                </a>
+            </div>
+        </div>
+    </article>
+</main>
