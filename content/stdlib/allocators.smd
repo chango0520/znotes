@@ -3,12 +3,9 @@
 .description = "分清 DebugAllocator、ArenaAllocator、FixedBufferAllocator 的使用场景与所有权惯例。",
 .date = .date("2026-12-22T18:20:00"),
 .layout = "doc.shtml",
-.custom = .{
-    .zig_version = "0.17.1",
-},
 ---
 
-> 本篇所有测试用例均已用 **Zig 0.17.1** 通过 `zig test` 验证。
+> 本篇所有测试用例均已通过 `zig test` 验证（对应版本见标题徽章）。
 
 # [1. 核心原则：选对分配器比抠细节更重要]($heading.id("overview"))
 

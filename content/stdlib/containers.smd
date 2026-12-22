@@ -1,14 +1,11 @@
 ---
 .title = "容器、字符串与 JSON 实战",
-.description = "Zig 0.17.1 非托管 ArrayList、StringHashMap 生命周期、std.mem 切片与 std.json 解析序列化。",
+.description = "非托管 ArrayList、StringHashMap 生命周期、std.mem 切片与 std.json 解析序列化。",
 .date = .date("2026-12-22T18:30:00"),
 .layout = "doc.shtml",
-.custom = .{
-    .zig_version = "0.17.1",
-},
 ---
 
-> 本篇所有测试用例均已用 **Zig 0.17.1** 通过 `zig test` 验证。
+> 本篇所有测试用例均已通过 `zig test` 验证（对应版本见标题徽章）。
 
 # [1. `ArrayList`：0.17 默认非托管写法]($heading.id("arraylist"))
 

@@ -3,7 +3,10 @@
 <main id="main" class="main">
     <article class="doc home">
         <header class="doc-head">
-            <h1 class="doc-title" :text="$site.title"></h1>
+            <div class="title-row">
+                <h1 class="doc-title" :text="$site.title"></h1>
+                <span class="version-badge">Zig <span :text="$site.custom.get('zig_version')"></span></span>
+            </div>
             <p class="doc-desc" :text="$page.description"></p>
         </header>
         <div class="prose" :if="$page.content().len().gt(0)">
@@ -17,5 +20,14 @@
                 </a>
             </div>
         </div>
+        <section class="prose" style="margin-top: 2.2em;">
+            <h2 id="links"><a href="#links">常用传送门</a></h2>
+            <ul>
+                <li><a href="$site.custom.get('zig_version').prefix('https://ziglang.org/documentation/').suffix('/')" target="_blank" rel="noopener">Zig <span :text="$site.custom.get('zig_version')"></span> 语言参考</a> — 官方语法权威，卡壳时直接翻这里。</li>
+                <li><a href="$site.custom.get('zig_version').prefix('https://ziglang.org/documentation/').suffix('/std/')" target="_blank" rel="noopener">Zig <span :text="$site.custom.get('zig_version')"></span> 标准库文档</a> — 在线查 API（本地直接 <code>zig std</code> 更丝滑）。</li>
+                <li><a href="https://course.ziglang.cc/" target="_blank" rel="noopener">Zig 语言圣经（中文）</a> — 已同步新版的中文教程，适合系统补课。</li>
+                <li><a href="https://ziglang.org/download/" target="_blank" rel="noopener">Zig 官方下载与发行说明</a> — 查最新版变更和安装包。</li>
+            </ul>
+        </section>
     </article>
 </main>

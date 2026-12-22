@@ -1,14 +1,11 @@
 ---
 .title = "std.Io：文件、流式读写与目录",
-.description = "搞懂 Zig 0.17.1 新 I/O 抽象：stdout 缓冲、内存 Writer、文件整读/按行读与目录遍历。",
+.description = "搞懂 Zig 新 I/O 抽象：stdout 缓冲、内存 Writer、文件整读/按行读与目录遍历。",
 .date = .date("2026-12-22T18:10:00"),
 .layout = "doc.shtml",
-.custom = .{
-    .zig_version = "0.17.1",
-},
 ---
 
-> 本篇所有代码均已用 **Zig 0.17.1** 实测编译运行。默认上下文：`const std = @import("std"); const Io = std.Io;`。
+> 本篇所有代码均已实测编译运行（对应版本见标题徽章）。默认上下文：`const std = @import("std"); const Io = std.Io;`。
 
 # [1. 核心原理：为什么到处都要传 `io`？]($heading.id("why-io"))
 

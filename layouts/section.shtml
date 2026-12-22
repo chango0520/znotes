@@ -8,7 +8,11 @@
                 <span class="sep">/</span>
                 <span :text="$page.title"></span>
             </div>
-            <h1 class="doc-title" :text="$page.title"></h1>
+            <div class="title-row">
+                <h1 class="doc-title" :text="$page.title"></h1>
+                <span class="version-badge" :if="$page.custom.has('zig_version')">Zig <span :text="$page.custom.get('zig_version')"></span></span>
+                <span class="version-badge" :if="$page.custom.has('zig_version').not()">Zig <span :text="$site.custom.get('zig_version')"></span></span>
+            </div>
             <p class="doc-desc" :if="$page.description.len().gt(0)" :text="$page.description"></p>
         </header>
         <div class="prose" :if="$page.content().len().gt(0)">

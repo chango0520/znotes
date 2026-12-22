@@ -20,14 +20,13 @@ zine.ziggy                    # 站点配置（url_path_prefix = "znotes"）
 .zine.ziggy-schema            # Zine 配置 schema（编辑器校验用）
 content/
   index.smd                   # 首页（列出根目录下所有笔记卡片）
-  syntax.smd                  # 《Zig 0.17.1 语法速查》
-  # 以后按主题扩充时，可新增子目录（每个子目录需放一个 index.smd）：
-  # stdlib/                   # 标准库笔记
-  # projects/                 # 经典项目源码导读 / 实战
+  syntax.smd                  # 《Zig 语法速查》
+  # 按主题分组的子目录（每个子目录需放一个 index.smd）：
+  stdlib/                     # 标准库实战
 layouts/
   templates/base.shtml        # 公共骨架（顶栏 / 侧边栏 / 主题切换）
-  home.shtml                  # 首页布局
-  section.shtml               # 分区页布局（有子目录分组时使用）
+  home.shtml                  # 首页布局（含动态生成的官方文档链接）
+  section.shtml               # 分区页布局
   doc.shtml                   # 文档页布局（版本徽章 / 页内目录 / 上下篇 / Last updated）
 assets/
   favicon.svg                 # 站点图标
@@ -36,6 +35,20 @@ assets/
   main.js                     # 主题切换、抽屉菜单、代码复制、目录高亮
 .github/workflows/deploy.yml  # push 到 main 自动构建并部署 Pages
 ```
+
+## 统一版本管理
+
+全站默认 Zig 版本只在 [`zine.ziggy`](zine.ziggy) 的 `.custom.zig_version` 里维护**一份**：
+
+```ziggy
+.custom = .{
+    .zig_version = "0.17.1",
+},
+```
+
+- 升级 Zig 版本时，只需改这一处：首页/分区/文档标题旁的版本徽章、以及首页官方文档与标准库链接都会自动更新。
+- 平时写文章**不要在标题、简介和正文里重复写死当前版本号**（只保留如 `#zig-0.17.x` 分支名、“Zig 0.17 起……”这类历史变更说明）。
+- 如果以后某篇旧文章暂时没来得及迁到新版，只需在**那一篇**的 frontmatter 里加 `.custom = .{ .zig_version = "0.17.1" }` 单独覆盖即可。
 
 ## 新增一篇笔记（或把 `.md` 改成 `.smd`）
 
@@ -48,14 +61,11 @@ assets/
    .description = "一句话简介（显示在列表卡片里）",
    .date = .date("2026-12-22T16:12:00"),
    .layout = "doc.shtml",
-   .custom = .{
-       .zig_version = "0.17.1",
-   },
    ---
    ```
 
    - `.date` 同时决定侧边栏/上一篇下一篇排序和文末 `Last updated`，改文章时把它改成最新时间即可。
-   - `.custom.zig_version` 会显示在标题旁边的版本徽章里（不写就不显示）。
+   - 默认继承 `zine.ziggy` 中的 `.custom.zig_version`；只有需要固定旧版本时才在单页覆盖。
 
 3. 调整标题与锚点：SuperMD 下建议正文主章节从 `#` 开始，并加 `$heading.id` 供目录跳转（配合 `zine.ziggy` 中的 `.headings_h2 = true`）：
    - `# [章节名]($heading.id("sec-id"))`
