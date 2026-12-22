@@ -12,13 +12,11 @@
         <div class="prose" :if="$page.content().len().gt(0)">
             <div :html="$page.content()"></div>
         </div>
-        <div class="card-grid">
-            <div :loop="$page.subpages()">
-                <a class="card" href="$loop.it.link()">
-                    <span class="card-title" :text="$loop.it.title"></span>
-                    <span class="card-desc" :text="$loop.it.description"></span>
-                </a>
-            </div>
+        <div class="card-grid" :loop="$page.subpages()">
+            <a class="card" href="$loop.it.link()">
+                <span class="card-title" :text="$loop.it.title"></span>
+                <span class="card-desc" :text="$loop.it.description"></span>
+            </a>
         </div>
         <section class="prose" style="margin-top: 2.2em;">
             <h2 id="links"><a href="#links">常用传送门</a></h2>

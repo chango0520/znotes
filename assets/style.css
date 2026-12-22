@@ -817,14 +817,11 @@ html[data-theme="dark"] .theme-btn .icon-moon {
     margin-top: 24px;
 }
 
-.card-grid > div {
-    min-width: 0;
-}
-
 .card {
     display: flex;
     flex-direction: column;
     gap: 4px;
+    min-width: 0;
     height: 100%;
     padding: 16px;
     border: 1px solid var(--border-soft);
