@@ -1,30 +1,74 @@
 ---
 .title = "minigrep：CLI 分层与可测试架构",
-.description = "把参数解析、匹配算法与文件 I/O 彻底拆开，核心逻辑用内存流直接跑单元测试。",
+.description = "亲手做一个命令行文本搜索小工具，学会把参数解析、搜索逻辑和文件 I/O 拆开，让核心代码不用碰磁盘就能跑单测。",
 .date = .date("2026-12-22T19:10:00"),
 .layout = "doc.shtml",
 ---
 
 > 本篇所有代码与测试用例均已通过 `zig test` 验证（对应版本见标题徽章）。
 
-# [1. 架构分层：别把所有东西塞进 `main.zig`]($heading.id("arch"))
+# [1. 我们要做什么，怎么用？]($heading.id("goal"))
 
-一个好维护的 CLI 工具只需要三层，**单向依赖，越往下越纯粹**：
+我们要实现一个迷你版 `grep`，叫 **`minigrep`**：给它一个关键词和一个文件路径，它就把文件里所有包含这个关键词的行连同行号一起打印出来；加上 `-i` 参数就忽略大小写。
+
+编好之后在终端里这样用：
+
+```sh
+# 区分大小写搜索 README.md 里包含 "zig" 的行
+zig build run -- zig README.md
+
+# 加上 -i 忽略大小写
+zig build run -- -i zig README.md
+```
+
+假设 `a.txt` 里有三行内容（`Hello Zig`、`hello rust`、`ZIG 0.17`），执行 `-i zig a.txt` 会输出：
+
+```
+1: Hello Zig
+3: ZIG 0.17
+```
+
+# [2. 提前看一眼用到的标准库 API]($heading.id("apis"))
+
+在写代码前，先把这几个 API 对一下号，免得读着读着突然冒出陌生的名字：
+
+| API | 是否讲过 | 干什么用 |
+|---|---|---|
+| `init.minimal.args.toSlice` | [语法速查](/znotes/syntax/) | 拿到命令行参数切片 |
+| `Io.Dir.cwd().openFile` / `file.reader` / `takeDelimiter` | [std.Io](/znotes/stdlib/io/) | 打开文件、建缓冲读取器、按行读取 |
+| `Io.File.stdout().writer` / `flush` | [std.Io](/znotes/stdlib/io/) | 带缓冲地往终端 stdout 打印 |
+| `Io.Writer.Allocating` | [std.Io](/znotes/stdlib/io/) | 内存里的动态输出流（单测里用来“接住”输出） |
+| `std.mem.eql` / `std.mem.indexOf` | [容器与字符串](/znotes/stdlib/containers/) | 判断字符串相等、查找子串位置 |
+| **`Io.Reader.fixed`** | **本篇新面孔** | 和 `Io.Writer.fixed` 刚好相反，把一段内存字符串包装成只读流 `*Io.Reader`，单测神器 |
+| **`std.ascii.eqlIgnoreCase`** | **本篇新面孔** | 忽略 ASCII 大小写比较两个字符串是否相等 |
+| **`std.testing.expect*`** | 简述 | 单元测试断言：`expectEqual` 比数值，`expectEqualStrings` 比字符串，`expectError` 断言应该报错 |
+
+# [3. 为什么要分层，而不是全写进 `main.zig`？]($heading.id("arch"))
+
+刚学一门语言时，最顺手的写法就是打开 `main.zig`，从头到尾顺着写：读参数 → 开文件 → 循环读行 → 判断匹配 → 打印。功能能跑，但一旦想改点东西（比如加 `-i`、或者想自动测一下边界情况），就会发现**每改一行都得手敲命令、准备测试文件**，非常痛苦。
+
+稍微换个思路，按“谁依赖谁”拆成三层，代码会清爽很多：
 
 ```
 minigrep/
 ├── build.zig
 └── src/
-    ├── main.zig      # 薄入口：拿 init.minimal.args、开文件、调 core、flush stdout
-    ├── config.zig    # 参数层：[]const []const u8 -> Config（纯函数，无进程依赖）
-    └── search.zig    # 核心层：匹配逻辑 + runSearch(*Io.Reader, *Io.Writer)（无文件依赖）
+    ├── main.zig      # 胶水层：接参数、开文件、调 core、flush 输出
+    ├── config.zig    # 参数层：[]const []const u8 -> Config（纯函数）
+    └── search.zig    # 核心层：匹配逻辑 + runSearch(*Io.Reader, *Io.Writer)
 ```
 
-**为什么要这么拆？**
-- `config.zig` 不碰 `std.process.Init`，测试时随便传切片就能测 `-i`、缺参数等边界。
-- `search.zig` 不碰 `Io.Dir` / `Io.File`，只认抽象的 `*Io.Reader` 和 `*Io.Writer`——**生产传文件，单测传内存**，毫秒级跑完。
+数据流动的方向非常直白：
 
-# [2. 参数解析层（`config.zig`）]($heading.id("config"))
+1. `main.zig` 拿到命令行参数，交给 `config.zig` 解析成干净的结构体 `Config`；
+2. `main.zig` 打开目标文件和 stdout，把它们对应的 `*Io.Reader` 和 `*Io.Writer` 传给 `search.zig`；
+3. `search.zig` 一边从 `reader` 读一行，一边判断匹不匹配，匹配就把结果写进 `writer`。
+
+好处显而易见：**`config.zig` 和 `search.zig` 完全不知道操作系统、文件、终端长什么样**。生产环境传真文件，单元测试传内存字符串，两套场景无缝复用同一份代码。
+
+# [4. 第一层：参数解析（`config.zig`）]($heading.id("config"))
+
+这层只做一件事：把命令行传进来的字符串数组翻译成程序好用的 `Config`。注意 `args[0]` 永远是程序自己的名字，所以循环从 `args[1..]` 开始。
 
 ```zig
 const std = @import("std");
@@ -43,7 +87,7 @@ pub fn parseArgs(args: []const []const u8) ParseError!Config {
     var pos: [2][]const u8 = undefined;
     var n: usize = 0;
 
-    // 跳过 argv[0]
+    // 跳过 argv[0]（程序名）
     for (args[1..]) |arg| {
         if (std.mem.eql(u8, arg, "-i")) {
             ignore_case = true;
@@ -57,10 +101,17 @@ pub fn parseArgs(args: []const []const u8) ParseError!Config {
 }
 ```
 
-# [3. 核心业务层（`search.zig`）]($heading.id("search"))
+这里故意没有在函数内部去调用 `std.process` 获取全局参数，因为那样测试时就没法随便伪造输入了。收一个普通的 `[]const []const u8` 切片，想怎么测就怎么测。
+
+# [5. 第二层：核心搜索逻辑（`search.zig`）]($heading.id("search"))
+
+先解决一个实际小问题：Zig 标准库的 `std.ascii` 里**没有**现成的 `indexOfIgnoreCase`，但提供了 `std.ascii.eqlIgnoreCase`。所以我们自己写一个滑动窗口的 `containsIgnoreCase`——代码只有几行，逻辑一眼能看懂。
+
+然后再看 `runSearch`：它接收的不是文件路径，也不是 `Io.File`，而是抽象的 `*Io.Reader` 和 `*Io.Writer`。只要能按行读、能往里写，不管是文件、管道还是内存，它都能干活。
 
 ```zig
-const Io = @import("std").Io;
+const std = @import("std");
+const Io = std.Io;
 
 /// 纯函数：大小写不敏感子串查找
 fn containsIgnoreCase(haystack: []const u8, needle: []const u8) bool {
@@ -95,11 +146,11 @@ pub fn runSearch(reader: *Io.Reader, writer: *Io.Writer, query: []const u8, igno
 }
 ```
 
-> 关键点：0.17 标准库 `std.ascii` **没有** `indexOfIgnoreCase`，自己用 `std.ascii.eqlIgnoreCase` 写 6 行既清晰又零依赖。
+> 小提醒：切片写成 `haystack[i..][0..needle.len]` 而不是 `haystack[i .. i + needle.len]`，可以避免某些边界下发生整数加法溢出，这也是 Zig 社区很推荐的习惯写法。
 
-# [4. 薄入口（`main.zig`）]($heading.id("main"))
+# [6. 第三层：薄入口（`main.zig`）]($heading.id("main"))
 
-`main.zig` 只负责把“真实世界”的资源接进核心层：
+前面两层写好后，`main.zig` 就只剩“接线”工作了——申请资源、配好 `defer` 释放、调用核心函数。整个文件不到 20 行，读起来毫无压力：
 
 ```zig
 pub fn main(init: std.process.Init) !void {
@@ -121,9 +172,11 @@ pub fn main(init: std.process.Init) !void {
 }
 ```
 
-# [5. 零磁盘 I/O 的单元测试]($heading.id("tests"))
+如果哪天你想给 `minigrep` 加上“支持从管道 `stdin` 读取”的功能，根本不用碰 `search.zig`——只需要在 `main.zig` 里把 `Io.File.stdin().reader(io, &rbuf)` 传进同一个 `runSearch` 就行。
 
-解耦的回报就在这一刻——**不用创建临时文件、不用起子进程**：
+# [7. 单元测试：零磁盘 I/O 秒跑验证]($heading.id("tests"))
+
+前面费点心思解耦，回报就在这里。测试 `runSearch` 时，我们用 `Io.Reader.fixed` 造一个“假输入文件”，用 `Io.Writer.Allocating` 造一个“假 stdout”，不用建临时文件也不用删垃圾：
 
 ```zig
 test "parseArgs basic and -i flag" {
@@ -149,8 +202,9 @@ test "runSearch decoupled with in-memory reader/writer" {
 }
 ```
 
-# [6. 一句话复盘]($heading.id("summary"))
+# [8. 小结]($heading.id("summary"))
 
-1. **核心函数别收 `Io.File` 或路径字符串**，收 `*Io.Reader` / `*Io.Writer`。
-2. **`main.zig` 控制在 30 行内**，只做资源申请、`defer` 释放和错误边界。
-3. 想支持从 `stdin` 读？在 `main.zig` 多加一行分支把 `Io.File.stdin().reader(...)` 传进同一个 `runSearch` 即可，`search.zig` 一行不用改。
+以后写 CLI 工具，都可以直接套这套模板：
+- `config.zig` 管“输入什么参数”，只接切片、只做解析；
+- 核心模块管“怎么处理数据”，只接 `*Io.Reader` / `*Io.Writer`；
+- `main.zig` 管“真文件、真终端、资源释放”，尽量薄到一眼望穿。

@@ -1,27 +1,67 @@
 ---
 .title = "TCP Echo 服务：协议层与传输层解耦",
-.description = "用 std.Io.net 搭并发 TCP 服务，把协议处理抽离 socket 实现内存级单测。",
+.description = "写一个支持并发连接和 quit 退出的 TCP 回显服务器，并把协议逻辑从 socket 里拆出来直接用内存单测。",
 .date = .date("2026-12-22T19:20:00"),
 .layout = "doc.shtml",
 ---
 
 > 本篇 `handleSession` 单测与 `runServer` 编译均已通过 `zig test` 验证（对应版本见标题徽章）。
 
-# [1. 架构分层：协议逻辑不碰 Socket]($heading.id("arch"))
+# [1. 我们要做什么，怎么用？]($heading.id("goal"))
 
-写网络服务最容易写成一坨 `while (accept)` 里塞满解析、状态、回包。拆成三层立刻清爽：
+我们要写一个经典的 **TCP Echo（回显）服务器**：监听本机某个端口（比如 `8080`），可以同时接待多个客户端。
+
+客户端每发来一行文本，服务器就原样加个 `echo: ` 前缀发回去；如果客户端发来 `quit`，服务器就礼貌回一句 `bye` 并断开这个连接。
+
+启动后，在另一个终端里用 `nc`（netcat）就能直接连上来体验：
+
+```sh
+$ nc 127.0.0.1 8080
+hello
+echo: hello
+zig
+echo: zig
+quit
+bye
+```
+
+# [2. 提前看一眼用到的标准库 API]($heading.id("apis"))
+
+之前的 [std.Io](/znotes/stdlib/io/) 章节重点讲了文件读写，这篇会第一次用到网络相关的 `std.Io.net`，提前认识一下：
+
+| API | 是否讲过 | 干什么用 |
+|---|---|---|
+| `takeDelimiter('\n')` / `print` / `flush` | [std.Io](/znotes/stdlib/io/) | 按行读取、格式化写入、刷出缓冲区 |
+| `Io.Reader.fixed` / `Io.Writer.Allocating` | [minigrep](/znotes/projects/minigrep/) | 内存里的读写流，用来免端口单测协议逻辑 |
+| `std.mem.trimEnd` / `std.mem.eql` | [容器与字符串](/znotes/stdlib/containers/) | 去掉行尾 `\r`、判断指令是不是 `quit` |
+| `std.Thread.spawn` / `std.log` | [语法速查](/znotes/syntax/) | 起后台线程处理单个连接、打日志 |
+| **`Io.net.IpAddress.parseIp4`** | **本篇新面孔** | 把 `"127.0.0.1"` 和端口号解析成监听地址 |
+| **`addr.listen` / `server.accept` / `server.deinit`** | **本篇新面孔** | 绑定监听端口、阻塞等待新客户端连入、关闭服务端 |
+| **`stream.reader` / `stream.writer` / `stream.close`** | **本篇新面孔** | 把一个 TCP 连接包装成通用的 `Reader` / `Writer`，最后释放连接 |
+
+你会发现设计非常统一：**文件有 `.reader/.writer`，TCP 连接也有 `.reader/.writer`**，接口都是 `*Io.Reader` 和 `*Io.Writer`。这正是我们要做解耦的底气！
+
+# [3. 为什么要把协议层和传输层分开？]($heading.id("arch"))
+
+初学者写服务器最容易写出一个巨长的函数：`listen` → `while (accept)` → 读 socket → 判断字符串 → 拼回包。一旦你想测一下 `quit` 行为正不正确，或者 `\r\n` 换行符有没有处理好，就必须启动服务器、再开 `nc` 手动敲字。
+
+拆成三层后，职责非常干净：
 
 ```
 tcp-echo/
 └── src/
     ├── main.zig       # 入口：读取端口配置，启动 runServer
     ├── server.zig     # 传输层：listen / accept / 线程调度 / stream.close
-    └── protocol.zig   # 协议层：handleSession(*Io.Reader, *Io.Writer)（纯流逻辑）
+    └── protocol.zig   # 协议层：handleSession(*Io.Reader, *Io.Writer)
 ```
 
-**收益**：协议层根本不知道数据来自 TCP、Unix Socket 还是内存字符串——改协议、加指令、修边界 bug 时，**不用起服务也不用开 `nc`**，直接 `zig test`。
+这样 **`protocol.zig` 压根不知道自己跑在网络上**——以后不管是换成 Unix Domain Socket、加上 TLS，还是改成异步调度，协议代码一行都不用改。
 
-# [2. 协议层（`protocol.zig`）]($heading.id("protocol"))
+# [4. 协议层（`protocol.zig`）：只管怎么对话]($heading.id("protocol"))
+
+协议层接收一对抽象的 `reader` 和 `writer`，逐行读消息并回包。这里有两个细节很实用：
+- **`std.mem.trimEnd(u8, raw, "\r")`**：Windows 客户端或 `telnet` 发的换行是 `\r\n`，按 `\n` 切完尾巴会多一个 `\r`，顺手裁掉更兼容。
+- **每次回包后立刻 `flush()`**：不像文件写入可以等攒满一大块再落盘，聊天/交互式协议必须马上把字节发出去，否则客户端会一直傻等。
 
 ```zig
 const std = @import("std");
@@ -47,9 +87,11 @@ pub fn handleSession(reader: *Io.Reader, writer: *Io.Writer) !usize {
 }
 ```
 
-# [3. 传输层（`server.zig`）]($heading.id("server"))
+# [5. 传输层（`server.zig`）：只管连接和并发]($heading.id("server"))
 
-传输层只做两件事：**管理连接生命周期（`defer close`）** 和 **并发调度**。
+传输层的工作很机械，但也最容易漏资源清理，重点看两处：
+1. **`serveClient` 开头就写 `defer stream.close(io)`**：不管客户端是正常说 `quit`、突然拔网线，还是中间读写出错，函数退出时连接一定会关掉。
+2. **线程创建失败也要手动 `stream.close(io)`**：如果 `std.Thread.spawn` 失败，`serveClient` 根本没机会运行，不在这里补一句 `close` 就会泄漏文件描述符。
 
 ```zig
 /// 传输层：负责把 Stream 适配成 Reader / Writer，并保证 close
@@ -88,7 +130,11 @@ pub fn runServer(io: Io, port: u16) !void {
 }
 ```
 
-# [4. 不开端口直接测协议层]($heading.id("test"))
+另外，`.reuse_address = true` 也是开发服务器必加的选项：没有它的话，你刚 `Ctrl+C` 停掉程序马上重启，系统可能会因为 `TIME_WAIT` 状态报端口被占用。
+
+# [6. 不用开端口，直接单测协议层]($heading.id("test"))
+
+跟 `minigrep` 用的是完全一样的套路：喂一段包含 `\r\n`、`quit` 和“退出后不该再处理的消息”的假数据，一口气验完所有分支：
 
 ```zig
 test "handleSession without real socket" {
@@ -103,8 +149,6 @@ test "handleSession without real socket" {
 }
 ```
 
-# [5. 生产级演进方向]($heading.id("next"))
+# [7. 往生产级再走一步]($heading.id("next"))
 
-1. **单个连接报错别崩掉整个进程**：`serveClient` 内部消化并打日志，而不是把错误一路抛出 `accept` 循环。
-2. **`reuse_address = true`**：重启服务时避免被 `TIME_WAIT` 卡住报端口占用。
-3. **线程爆炸风险**：这个玩具版是「一连接一线程」，真上线要把 `std.Thread.spawn` 换成固定大小线程池或异步 I/O 调度——**而且因为协议层已解耦，`protocol.zig` 一行都不用动**。
+这个示例为了聚焦解耦，采用了最直观的「一个连接一个线程」模型。真要放线上扛高并发，需要把 `std.Thread.spawn` 换成**固定大小线程池**或者异步 I/O 调度——但好消息是：**因为业务对话早已抽进了 `protocol.zig`，改并发模型时协议层一行代码都不用动。**

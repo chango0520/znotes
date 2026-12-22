@@ -1,21 +1,40 @@
 ---
 .title = "comptime 与泛型实战：三个真会用到的模式",
-.description = "编译期查表、零堆分配泛型容器、以及新版 @typeInfo SoA 结构体反射。",
+.description = "不用宏、不用模板特化，用普通 Zig 代码在编译期完成查表生成、泛型容器和结构体反射打印。",
 .date = .date("2026-12-22T19:30:00"),
 .layout = "doc.shtml",
 ---
 
 > 本篇所有测试用例均已通过 `zig test` 验证（对应版本见标题徽章）。
 
-# [1. 心智模型：没有宏，没有模板特化，只有 Zig]($heading.id("mental-model"))
+# [1. 我们要做什么，怎么用？]($heading.id("goal"))
 
-Zig 把「编译期元编程」收敛成了一个概念：**在编译期跑普通的 Zig 代码**。
+很多人听过 Zig 的 `comptime` 很强，但看完概念还是不知道**写项目时到底哪用得上**。这篇不讲花里胡哨的语法糖，直接带你写三个平时真会用到的小零件：
 
-日常工程里别炫技，真正高频、值得用的就三个模式：**查表**、**泛型容器**、**轻量反射**。
+1. **`fastLower(b)`**：在编译期提前算好 ASCII 大小写转换表，运行时直接查数组下标。
+2. **`RingBuf(T, cap)`**：一个固定容量、**零堆分配**的泛型环形队列（比如 `var q: RingBuf(u32, 2) = .{};`）。
+3. **`dumpStruct(value, writer)`**：不管传进来什么结构体，自动按字段名打印成 `{ name="zig", age=10, active=true }`，不用给每个类型手写一遍打印函数。
 
-# [2. 模式一：编译期生成查表（零启动开销）]($heading.id("lut"))
+# [2. 提前看一眼用到的内建函数]($heading.id("apis"))
 
-适合 CRC 表、字符分类表、状态转移表——**把计算挪到编译期，运行时只剩一次数组下标访问**。
+这篇主打的是语言内建能力（不是 `std` 的外部模块），先混个脸熟：
+
+| 关键字 / 内建 | 干什么用 |
+|---|---|
+| `comptime` | 要求某个参数、变量或表达式必须在**编译期**就算出来 |
+| `@compileError("...")` | 条件不满足时主动让编译失败，并打印人能看懂的提示 |
+| `@TypeOf(x)` | 拿到表达式 `x` 的编译期类型 |
+| `@typeInfo(T)` | 读取类型 `T` 的内部结构（是结构体、枚举还是数组，有哪些字段） |
+| `inline for` | 在编译期把循环展开，常用来遍历编译期才知道的类型/字段列表 |
+| `@field(value, name)` | 根据编译期字符串 `name`，直接读取 `value` 的对应字段 |
+
+至于测试用到的 `Io.Writer.Allocating`，前面 [std.Io](/znotes/stdlib/io/) 章节已经讲过，用来接住打印输出做断言。
+
+# [3. 模式一：编译期生成查表]($heading.id("lut"))
+
+如果一张映射表的内容在运行前就完全确定（比如 ASCII 字符表、CRC 校验表、状态转移表），完全没必要在程序启动时 `for` 循环算一遍。
+
+在 Zig 里，**顶层 `const` 的初始化块默认就是 `comptime` 的**，你只要像写普通函数一样用 `blk: { ... break :blk t; }` 把数组填好，编译器会直接把算好的 256 个字节烤进可执行文件里：
 
 ```zig
 const std = @import("std");
@@ -35,9 +54,13 @@ fn fastLower(b: u8) u8 {
 }
 ```
 
-# [3. 模式二：泛型容器 `RingBuf(T, cap)`]($heading.id("generic"))
+运行时调用 `fastLower('Z')`，实际上就是一次极快的内存下标读取，连分支判断都没有。
 
-Zig 的泛型就是「**返回 `type` 的普通函数**」，配合 `@compileError` 在编译期就把非法参数拦住：
+# [4. 模式二：泛型容器 `RingBuf(T, cap)`]($heading.id("generic"))
+
+Zig 没有单独的 `template<typename T>` 或 `<T>` 泛型语法，它的做法特别朴素：**写一个普通的 Zig 函数，接收 `comptime T: type`，然后返回一个 `struct` 类型**。
+
+下面这个环形队列还顺便演示了怎么用 `@compileError` 做参数防呆——如果谁不小心写了 `RingBuf(u32, 0)`，编译器会当场拦下并说明原因：
 
 ```zig
 pub fn RingBuf(comptime T: type, comptime cap: usize) type {
@@ -66,11 +89,15 @@ pub fn RingBuf(comptime T: type, comptime cap: usize) type {
 }
 ```
 
-**为什么适合解耦？** 固定容量、零堆分配、不绑定任何分配器——嵌在协议解析器、日志缓冲、嵌入式驱动里都极其干净。
+这种固定容量、不依赖任何 `Allocator` 的容器非常适合做模块内部缓冲：不管是在网络解析、日志队列还是嵌入式场景，都能零堆分配直接拿来用。
 
-# [4. 模式三：`@typeInfo` 反射（注意 0.17 SoA 新布局！）]($heading.id("reflect"))
+# [5. 模式三：`@typeInfo` 反射打印结构体]($heading.id("reflect"))
 
-> **避坑预警**：网上的老教程几乎都在写 `info.@"struct".fields`。从 **Zig 0.17 起**，`@typeInfo(T).@"struct"` 改成了 **SoA 布局**：`field_names`、`field_types`、`field_attrs` 三个等长切片！
+写日志、做序列化（就像标准库 `std.json` 干的事）、或者校验配置结构时，经常想遍历一个结构体的所有字段。
+
+> **避坑预警**：网上的老教程几乎都在写 `info.@"struct".fields`。从 **Zig 0.17 起**，`@typeInfo(T).@"struct"` 改成了 **SoA（结构体数组）布局**：字段名、类型、属性分别放在 `field_names`、`field_types`、`field_attrs` 三个等长切片里！
+
+因为循环里每次拿到的字段名 `name` 和字段类型 `s.field_types[i]` 都不同，普通 `for` 循环跑不了，必须用 `inline for` 让编译器在编译期把它展开成一段段具体的字段打印代码：
 
 ```zig
 /// 自动按字段打印任意结构体（零运行时类型标签）
@@ -95,7 +122,11 @@ pub fn dumpStruct(value: anytype, writer: *Io.Writer) !void {
 }
 ```
 
-# [5. 单元测试验证]($heading.id("tests"))
+这里也顺手复用了前面一直强调的解耦思路：**`dumpStruct` 只收 `*Io.Writer`**，所以既能直接打印到终端/文件，也能打印到内存流做测试。
+
+# [6. 单元测试验证]($heading.id("tests"))
+
+把上面三个零件分别测一遍：
 
 ```zig
 test "comptime lookup table" {
@@ -108,7 +139,7 @@ test "generic RingBuf" {
     var q: RingBuf(u32, 2) = .{};
     try std.testing.expect(q.push(10));
     try std.testing.expect(q.push(20));
-    try std.testing.expect(!q.push(30)); // 满了
+    try std.testing.expect(!q.push(30)); // 满了，返回 false
     try std.testing.expectEqual(@as(?u32, 10), q.pop());
     try std.testing.expect(q.push(30));
     try std.testing.expectEqual(@as(?u32, 20), q.pop());
@@ -126,7 +157,8 @@ test "comptime struct dump" {
 }
 ```
 
-# [6. 架构上的克制]($heading.id("restraint"))
+# [7. 什么时候该克制？]($heading.id("restraint"))
 
-1. **别为了炫技滥用 `anytype`**：公共边界（模块对外 API）尽量写清具体类型或接口，读起来清楚、报错信息也短。
-2. **报错信息要对人友好**：类型/参数不对时第一时间用 `@compileError("...")` 明确告诉调用方哪里错了，比让编译器甩出 30 行栈展开强十倍。
+`comptime` 很香，但写项目时记得守两条底线：
+1. **对外 API 尽量少用 `anytype`**：具体类型或接口（比如 `*Io.Writer`）能让读代码的人一眼明白怎么传参，编译报错也短得多。
+2. **报错信息要写给人看**：用 `comptime` 检查输入不对时，第一时间 `@compileError("...")` 明确说清问题，别等后面展开几十行模板栈把人绕晕。
