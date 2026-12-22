@@ -1,0 +1,110 @@
+---
+.title = "std.Io：文件、流式读写与目录",
+.description = "搞懂 Zig 0.17.1 新 I/O 抽象：stdout 缓冲、内存 Writer、文件整读/按行读与目录遍历。",
+.date = .date("2026-12-22T18:10:00"),
+.layout = "doc.shtml",
+.custom = .{
+    .zig_version = "0.17.1",
+},
+---
+
+> 本篇所有代码均已用 **Zig 0.17.1** 实测编译运行。默认上下文：`const std = @import("std"); const Io = std.Io;`。
+
+# [1. 核心原理：为什么到处都要传 `io`？]($heading.id("why-io"))
+
+Zig 0.16+ 把几乎所有可能阻塞或依赖外部环境的能力（文件、网络、时钟、随机、锁）都收束到了 **`std.Io` 接口** 里。
+
+- **没有隐式全局 I/O**：函数签名里一眼就能看出它会不会做 I/O，和“显式传 `Allocator`”是同一套哲学。
+- **可替换后端**：业务代码只依赖 `Io` 接口，底层可以在阻塞、异步或测试桩之间切换，而不用重写逻辑。
+- **显式缓冲**：`Writer` / `Reader` 自己拿着你给的 buffer，**少系统调用、无隐藏堆分配**。
+
+# [2. stdout：直写 vs 带缓冲 Writer]($heading.id("stdout"))
+
+```zig
+pub fn main(init: std.process.Init) !void {
+    const io = init.io;
+
+    // 1) 无缓冲直写：适合一次性吐出字符串
+    try Io.File.stdout().writeStreamingAll(io, "hello raw\n");
+
+    // 2) 带缓冲格式化输出：高频打印时减少系统调用
+    var out_buf: [1024]u8 = undefined;
+    var fw = Io.File.stdout().writer(io, &out_buf);
+    const out = &fw.interface;
+    try out.print("formatted: {d} + {d} = {d}\n", .{ 1, 2, 3 });
+    try out.flush(); // 必须 flush！否则缓冲区数据不会真正写出
+}
+```
+
+> `std.debug.print(...)` 走的是 stderr、无缓冲且忽略写入错误，适合调试；**正式程序输出请用 `stdout`**。
+
+# [3. 内存流：定长 `fixed` 与动态 `Allocating`]($heading.id("memory-writer"))
+
+把内容格式化到内存里（拼字符串、组装 JSON/协议包），不用自己算字节数：
+
+```zig
+// A) 栈上定长缓冲：零堆分配，超长直接报错
+var stack_buf: [64]u8 = undefined;
+var fixed = Io.Writer.fixed(&stack_buf);
+try fixed.print("id={d},tag={s}", .{ 42, "zig" });
+const s1: []const u8 = fixed.buffered(); // "id=42,tag=zig"
+
+// B) 动态扩容（类似 StringBuilder）：适合长度未知的输出
+var aw: Io.Writer.Allocating = .init(gpa);
+defer aw.deinit();
+try aw.writer.print("dynamic len={d}", .{12345});
+const s2: []const u8 = aw.written(); // "dynamic len=12345"
+```
+
+# [4. 文件读写：整读 vs 流式按行]($heading.id("files"))
+
+小配置直接整读整写；大日志或数据文件一定要流式按行读，别把内存吃爆：
+
+```zig
+const cwd = Io.Dir.cwd();
+const path = "znotes_io_demo.txt";
+
+// 写入文件（自动创建/覆盖）
+try cwd.writeFile(io, .{
+    .sub_path = path,
+    .data = "line1\nline2\nline3\n",
+});
+defer cwd.deleteFile(io, path) catch {};
+
+// 1) 小文件整读：记得设上限，防止意外读到超大文件
+const content = try cwd.readFileAlloc(io, path, gpa, .limited(1024 * 1024));
+defer gpa.free(content);
+
+// 2) 大文件按行流式读取
+const file = try cwd.openFile(io, path, .{});
+defer file.close(io);
+
+var rbuf: [256]u8 = undefined;
+var fr = file.reader(io, &rbuf);
+const reader = &fr.interface;
+
+while (try reader.takeDelimiter('\n')) |line| {
+    // line 是指向 rbuf 的临时切片，跨轮使用需要自己 dupe
+    std.debug.print("{s}\n", .{line});
+}
+```
+
+# [5. 目录遍历]($heading.id("dir"))
+
+```zig
+var dir = try cwd.openDir(io, ".", .{ .iterate = true });
+defer dir.close(io);
+
+var it = dir.iterate();
+while (try it.next(io)) |entry| {
+    // entry.kind 是枚举，0.17 格式化用 {t}
+    std.debug.print("{s} ({t})\n", .{ entry.name, entry.kind });
+}
+```
+
+# [6. 踩坑预警]($heading.id("pitfalls"))
+
+1. **忘了 `flush()`**：带缓冲的 `File.Writer` 在退出函数或调用 `std.process.exit()` 时**不会自动刷盘**，输出直接消失。
+2. **`takeDelimiter` 返回的切片会复用缓冲**：下一轮读取会覆盖它，想存进列表/哈希表必须 `gpa.dupe(u8, line)`。
+3. **打开目录遍历要加 `.iterate = true`**：不加的话迭代会直接失败。
+4. **`readFileAlloc` 必须传容量策略**：写 `.limited(N)` 显式封顶，别无脑放大上限。

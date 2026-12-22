@@ -1,0 +1,124 @@
+---
+.title = "容器、字符串与 JSON 实战",
+.description = "Zig 0.17.1 非托管 ArrayList、StringHashMap 生命周期、std.mem 切片与 std.json 解析序列化。",
+.date = .date("2026-12-22T18:30:00"),
+.layout = "doc.shtml",
+.custom = .{
+    .zig_version = "0.17.1",
+},
+---
+
+> 本篇所有测试用例均已用 **Zig 0.17.1** 通过 `zig test` 验证。
+
+# [1. `ArrayList`：0.17 默认非托管写法]($heading.id("arraylist"))
+
+旧教程里常见的 `ArrayList(T).init(gpa)` 已经过时了。Zig 0.17 默认把 `ArrayList` 做成**非托管（unmanaged）**——结构体里不再存 `allocator` 字段，既省一个指针大小，又避免每个容器都背着一份分配器。
+
+```zig
+const std = @import("std");
+
+test "ArrayList unmanaged style in 0.17" {
+    const gpa = std.testing.allocator;
+
+    var list: std.ArrayList(i32) = .empty;
+    defer list.deinit(gpa); // 每次需要分配的操作都显式传 gpa
+
+    try list.append(gpa, 10);
+    try list.appendSlice(gpa, &.{ 20, 30 });
+    try std.testing.expectEqual(@as(usize, 3), list.items.len);
+    try std.testing.expectEqual(@as(i32, 30), list.pop().?);
+}
+```
+
+> 扩容会重新分配底层数组，**别在 `append` 之后继续拿着之前保存的 `&list.items[i]` 指针**，它会失效。
+
+# [2. `StringHashMap`：最容易踩的 key 生命周期坑]($heading.id("hashmap"))
+
+`std.StringHashMap`（托管版）在内部保存了 `allocator`，用起来顺手，但记住一句话：**它只存 key 的切片，不帮你拷贝字节！**
+
+```zig
+test "StringHashMap vs AutoHashMap" {
+    const gpa = std.testing.allocator;
+
+    var map: std.StringHashMap(u32) = .init(gpa);
+    defer map.deinit();
+
+    // 若 key 来自临时缓冲/文件按行读取，必须先 dupe 确保生命周期覆盖 map
+    const key = try gpa.dupe(u8, "zig");
+    defer gpa.free(key);
+    try map.put(key, 17);
+
+    // 高频“查不到就插入并修改”推荐 getOrPut，只做一次哈希
+    const gop = try map.getOrPut("rust");
+    if (!gop.found_existing) {
+        gop.value_ptr.* = 0;
+    }
+    gop.value_ptr.* += 1;
+
+    try std.testing.expectEqual(@as(?u32, 17), map.get("zig"));
+    try std.testing.expectEqual(@as(?u32, 1), map.get("rust"));
+}
+```
+
+- key 是整数、枚举、结构体时，用 `std.AutoHashMap(K, V)`。
+- `StringHashMap` 内部对 `[]const u8` 按内容哈希，千万别误用 `AutoHashMap([]const u8, V)`（那会按指针地址比较）。
+
+# [3. `std.mem`：零分配字符串切分与裁剪]($heading.id("mem"))
+
+Zig 没有内建 `String` 类，字符串就是 `[]const u8`。切分、去空白全在 `std.mem` 里，而且**默认零分配（返回原切片的子视图）**：
+
+```zig
+test "std.mem split and trim" {
+    const raw = "  alpha, beta,,gamma \n";
+    const trimmed = std.mem.trim(u8, raw, " \t\r\n");
+
+    // splitScalar 保留空段；tokenizeAny 跳过连续分隔符
+    var it = std.mem.tokenizeAny(u8, trimmed, ", ");
+    var count: usize = 0;
+    while (it.next()) |tok| : (count += 1) {
+        if (count == 0) try std.testing.expectEqualStrings("alpha", tok);
+        if (count == 1) try std.testing.expectEqualStrings("beta", tok);
+        if (count == 2) try std.testing.expectEqualStrings("gamma", tok);
+    }
+    try std.testing.expectEqual(@as(usize, 3), count);
+}
+```
+
+- 严格按 CSV 列位置切（连续逗号算空列）：用 `splitScalar`。
+- 拆分空白或脏分隔符（跳过空段）：用 `tokenizeScalar` / `tokenizeAny`。
+- 判断字符串相等用 `std.mem.eql(u8, a, b)`，别写 `a == b`（那比的是指针和长度）。
+
+# [4. `std.json`：结构体直解析与序列化]($heading.id("json"))
+
+利用 `comptime` 反射，`std.json` 可以直接把 JSON 映射到强类型结构体，`parsed` 自带 Arena，一个 `defer parsed.deinit()` 就能全释放：
+
+```zig
+test "std.json parse and stringify" {
+    const gpa = std.testing.allocator;
+    const Config = struct {
+        name: []const u8,
+        port: u16,
+        debug: bool = false, // 缺省字段自动用默认值
+    };
+
+    const input =
+        \\{"name":"znotes","port":1990}
+    ;
+    const parsed = try std.json.parseFromSlice(Config, gpa, input, .{
+        .ignore_unknown_fields = true,
+    });
+    defer parsed.deinit();
+
+    try std.testing.expectEqualStrings("znotes", parsed.value.name);
+    try std.testing.expectEqual(@as(u16, 1990), parsed.value.port);
+    try std.testing.expectEqual(false, parsed.value.debug);
+
+    // 序列化：直接对接 Io.Writer.Allocating
+    var aw: std.Io.Writer.Allocating = .init(gpa);
+    defer aw.deinit();
+    try std.json.Stringify.value(parsed.value, .{}, &aw.writer);
+    try std.testing.expect(std.mem.indexOf(u8, aw.written(), "\"port\":1990") != null);
+}
+```
+
+> 若 `input` 来自很快会被覆盖的缓冲区，记得在 options 里加 `.allocate = .alloc_always`，让 `parsed` 把所有字符串都拷进自己的 Arena。

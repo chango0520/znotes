@@ -1,11 +1,32 @@
 ---
 .title = "ZNotes",
-.description = "Zig 学习笔记 · 持续更新",
-.date = .date("2026-12-22T00:00:00"),
+.description = "写给自己的 Zig 0.17.1 硬核速查本 · 少废话，直接跑起来",
+.date = .date("2026-12-22T19:00:00"),
 .layout = "home.shtml",
 ---
 
-欢迎来到 **ZNotes**——我学习 Zig 时整理的知识笔记。
+写 Zig 最头疼啥？**搜出来的教程一半还是 0.11～0.14 的老写法，一编译全红。**
 
-本站用 Zig 编写的静态站生成器 [Zine](https://zine-ssg.io/) 构建，源码在
-[chango0520/znotes](https://github.com/chango0520/znotes)，每次 push 自动部署。
+这里是 **ZNotes**——一份紧跟 **Zig 0.17.1** 的个人实战笔记：
+
+- **紧跟新版**：专盯 `std.Io`、`main(init)`、非托管容器、`translate-c` 这些新 API，绕开过期坑。
+- **短平快**：不灌水、不凑字数，优先用**带注释的可运行代码**把用法和原理讲清楚。
+- **真编译过**：每篇代码尽量拿 Zig 0.17.1 实测跑通，拒绝“我猜应该能编”。
+
+# [路线图]($heading.id("roadmap"))
+
+- ✅ **语法速查**：Zig 0.17.1 高频语法与新旧差异，忘的时候秒查。
+- 🚧 **标准库实战**：`std.Io` 读写、分配器选型、容器与 JSON/字符串、`build.zig` 工程化。
+- ⏳ **迷你项目实战**：100～300 行的小工具（CLI、TCP/HTTP、C 互操作），跑通完整闭环。
+- ⏳ **经典项目导读**：拆解 Zine、TigerBeetle、Ghostty 里的地道工程写法。
+
+# [常用传送门]($heading.id("links"))
+
+- [Zig 0.17.1 语言参考](https://ziglang.org/documentation/0.17.1/) — 官方语法权威，卡壳时直接翻这里。
+- [Zig 0.17.1 标准库文档](https://ziglang.org/documentation/0.17.1/std/) — 在线查 API（本地直接 `zig std` 更丝滑）。
+- [Zig 语言圣经（中文）](https://course.ziglang.cc/) — 已同步到 0.17 的中文教程，适合系统补课。
+- [Zig 0.17.0 发行说明](https://ziglang.org/download/0.17.0/release-notes.html) · [0.17.1 发布公告](https://ziglang.org/news/0.17.1-released/) — 想弄明白到底改了啥就看它。
+
+---
+
+从下面挑一篇开刷 👇

@@ -16,12 +16,16 @@
             </div>
             <p class="doc-desc" :if="$page.description.len().gt(0)" :text="$page.description"></p>
         </header>
+        <details class="toc-mobile" :if="$page.toc().len().gt(0)">
+            <summary>本页目录</summary>
+            <div class="toc-list" :html="$page.toc()"></div>
+        </details>
         <div class="doc-body">
+            <div class="prose" :html="$page.content()"></div>
             <aside class="toc" :if="$page.toc().len().gt(0)">
                 <div class="toc-title">本页目录</div>
                 <div class="toc-list" :html="$page.toc()"></div>
             </aside>
-            <div class="prose" :html="$page.content()"></div>
         </div>
         <footer class="doc-foot">
             <ctx :if="$page.hasPrev().or($page.hasNext())">
