@@ -12,15 +12,15 @@
             </div>
             <div class="title-row">
                 <h1 class="doc-title" :text="$page.title"></h1>
-                <span class="version-badge" :if="$page.custom.has('zig_version')">Zig <span :text="$page.custom.get('zig_version')"></span></span>
-                <span class="version-badge" :if="$page.custom.has('zig_version').not()">Zig <span :text="$site.custom.get('zig_version')"></span></span>
+                <ctx :if="$page.custom.has('zig_version')">
+                    <span class="version-badge">Zig <span :text="$page.custom.get('zig_version')"></span></span>
+                </ctx>
+                <ctx :if="$page.custom.has('zig_version').not()">
+                    <span class="version-badge">Zig <span :text="$site.custom.get('zig_version')"></span></span>
+                </ctx>
             </div>
             <p class="doc-desc" :if="$page.description.len().gt(0)" :text="$page.description"></p>
         </header>
-        <details class="toc-mobile" :if="$page.toc().len().gt(0)">
-            <summary>本页目录</summary>
-            <div class="toc-list" :html="$page.toc()"></div>
-        </details>
         <div class="doc-body">
             <div class="prose" :html="$page.content()"></div>
             <aside class="toc" :if="$page.toc().len().gt(0)">
@@ -28,6 +28,17 @@
                 <div class="toc-list" :html="$page.toc()"></div>
             </aside>
         </div>
+        <ctx :if="$page.toc().len().gt(0)">
+            <button class="toc-fab" type="button" aria-label="打开本页目录" data-toc-fab>目录</button>
+            <div class="toc-backdrop" data-toc-backdrop></div>
+            <div class="toc-sheet" data-toc-sheet>
+                <div class="toc-sheet-head">
+                    <span>本页目录</span>
+                    <button class="toc-sheet-close" type="button" aria-label="关闭目录" data-toc-close>×</button>
+                </div>
+                <div class="toc-list" :html="$page.toc()"></div>
+            </div>
+        </ctx>
         <footer class="doc-foot">
             <ctx :if="$page.hasPrev().or($page.hasNext())">
                 <nav class="pager">

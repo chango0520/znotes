@@ -17,7 +17,7 @@
 }
 
 :root {
-    color-scheme: light;
+    color-scheme: only light;
     --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
     --font-mono: "JetBrains Mono", "Fira Code", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
 
@@ -51,7 +51,7 @@
 
 @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
-        color-scheme: dark;
+        color-scheme: only dark;
         --bg: #0d1117;
         --bg-soft: #161b22;
         --bg-code: #161b22;
@@ -82,7 +82,7 @@
 
 /* 手动切换深色覆盖（light 直接回落到 :root） */
 html[data-theme="dark"] {
-    color-scheme: dark;
+    color-scheme: only dark;
     --bg: #0d1117;
     --bg-soft: #161b22;
     --bg-code: #161b22;
@@ -370,6 +370,7 @@ html[data-theme="dark"] .theme-btn .icon-moon {
 .version-badge {
     display: inline-flex;
     align-items: center;
+    gap: 0.35em;
     padding: 1px 9px;
     border: 1px solid var(--accent);
     border-radius: 999px;
@@ -658,15 +659,21 @@ html[data-theme="dark"] .theme-btn .icon-moon {
     user-select: none;
 }
 
-/* 代码块复制按钮 */
-.prose pre {
+/* 代码块包裹层与固定复制按钮 */
+.code-wrap {
     position: relative;
+    margin: 1.1em 0;
+}
+
+.code-wrap > pre {
+    margin: 0;
 }
 
 .copy-btn {
     position: absolute;
     top: 8px;
     right: 8px;
+    z-index: 2;
     padding: 3px 8px;
     border: 1px solid var(--border);
     border-radius: 6px;
@@ -679,7 +686,7 @@ html[data-theme="dark"] .theme-btn .icon-moon {
     transition: opacity 0.15s;
 }
 
-.prose pre:hover .copy-btn,
+.code-wrap:hover .copy-btn,
 .copy-btn:focus-visible {
     opacity: 1;
 }
@@ -711,60 +718,116 @@ html[data-theme="dark"] .theme-btn .icon-moon {
     scrollbar-color: var(--border) transparent;
 }
 
-.toc-mobile {
+/* 移动端 / 窄屏悬浮目录按钮与抽屉 */
+.toc-fab,
+.toc-backdrop,
+.toc-sheet {
     display: none;
-    margin: 14px 0 20px;
-    padding: 10px 14px;
-    border: 1px solid var(--border-soft);
-    border-radius: 10px;
-    background: var(--bg-soft);
-    font-size: 14.5px;
 }
 
-.toc-mobile summary {
-    cursor: pointer;
+.toc-fab {
+    position: fixed;
+    right: 16px;
+    bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+    z-index: 32;
+    padding: 8px 14px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--bg) 92%, transparent);
+    backdrop-filter: blur(8px);
+    color: var(--fg);
+    font-family: var(--font-sans);
+    font-size: 14px;
     font-weight: 600;
-    color: var(--fg-soft);
-    list-style: none;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+    cursor: pointer;
 }
 
-.toc-mobile summary::-webkit-details-marker {
-    display: none;
-}
-
-.toc-mobile summary::before {
-    content: "▸ ";
+.toc-fab:hover {
+    border-color: var(--accent);
     color: var(--accent-strong);
 }
 
-.toc-mobile[open] summary::before {
-    content: "▾ ";
+.toc-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 44;
+    background: rgba(0, 0, 0, 0.35);
 }
 
-.toc-mobile .toc-list {
-    margin-top: 8px;
-    padding-top: 8px;
-    border-top: 1px solid var(--border-soft);
+.toc-backdrop.show {
+    display: block;
 }
 
-.toc-mobile ul {
+.toc-sheet {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    z-index: 45;
+    max-height: 62vh;
+    overflow-y: auto;
+    padding: 14px 16px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--bg);
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.28);
+    font-size: 15px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+}
+
+.toc-sheet.open {
+    display: block;
+}
+
+.toc-sheet-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border-soft);
+    color: var(--fg-faint);
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.toc-sheet-close {
+    display: inline-grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 1px solid var(--border-soft);
+    border-radius: 6px;
+    background: transparent;
+    color: var(--fg-soft);
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.toc-sheet ul {
     margin: 0;
     padding: 0;
     list-style: none;
 }
 
-.toc-mobile ul ul {
+.toc-sheet ul ul {
     padding-left: 14px;
 }
 
-.toc-mobile a {
+.toc-sheet a {
     display: block;
-    padding: 3px 0;
+    padding: 6px 0;
     color: var(--fg-soft);
 }
 
-.toc-mobile a:hover {
+.toc-sheet a.active,
+.toc-sheet a:hover {
     color: var(--accent-strong);
+    font-weight: 600;
     text-decoration: none;
 }
 
@@ -935,8 +998,9 @@ html[data-theme="dark"] .theme-btn .icon-moon {
         display: none;
     }
 
-    .toc-mobile {
-        display: block;
+    .toc-fab {
+        display: inline-flex;
+        align-items: center;
     }
 }
 

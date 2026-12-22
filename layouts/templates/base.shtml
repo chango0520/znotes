@@ -7,7 +7,11 @@
     <script>
         try {
             var t = localStorage.getItem("znotes-theme");
-            if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t);
+            if (t === "light" || t === "dark") {
+                document.documentElement.setAttribute("data-theme", t);
+                var m = document.querySelector('meta[name="color-scheme"]');
+                if (m) m.setAttribute("content", t === "light" ? "only light" : "only dark");
+            }
         } catch (e) {}
     </script>
     <link rel="icon" href="$site.asset('favicon.svg').link()" type="image/svg+xml">

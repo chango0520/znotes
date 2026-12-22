@@ -10,8 +10,12 @@
             </div>
             <div class="title-row">
                 <h1 class="doc-title" :text="$page.title"></h1>
-                <span class="version-badge" :if="$page.custom.has('zig_version')">Zig <span :text="$page.custom.get('zig_version')"></span></span>
-                <span class="version-badge" :if="$page.custom.has('zig_version').not()">Zig <span :text="$site.custom.get('zig_version')"></span></span>
+                <ctx :if="$page.custom.has('zig_version')">
+                    <span class="version-badge">Zig <span :text="$page.custom.get('zig_version')"></span></span>
+                </ctx>
+                <ctx :if="$page.custom.has('zig_version').not()">
+                    <span class="version-badge">Zig <span :text="$site.custom.get('zig_version')"></span></span>
+                </ctx>
             </div>
             <p class="doc-desc" :if="$page.description.len().gt(0)" :text="$page.description"></p>
         </header>
