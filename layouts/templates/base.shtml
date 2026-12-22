@@ -49,6 +49,9 @@
         <div class="sidebar-backdrop" data-backdrop></div>
         <main id="main" class="main">
             <super>
+            <footer class="site-footer">
+                Powered by <a href="https://zine-ssg.io/">Zine</a>
+            </footer>
         </main>
     </div>
 </body>

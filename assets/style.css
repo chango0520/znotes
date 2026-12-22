@@ -1,5 +1,21 @@
 /* ZNotes — 自定义样式（light / dark 双主题） */
 
+@font-face {
+    font-family: "JetBrains Mono";
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url("fonts/JetBrainsMono-Regular.woff2") format("woff2");
+}
+
+@font-face {
+    font-family: "JetBrains Mono";
+    font-style: normal;
+    font-weight: 700;
+    font-display: swap;
+    src: url("fonts/JetBrainsMono-Bold.woff2") format("woff2");
+}
+
 :root {
     --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
     --font-mono: "JetBrains Mono", "Fira Code", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
@@ -23,13 +39,13 @@
     --hl-keyword: #cf222e;
     --hl-type: #0550ae;
     --hl-fn: #8250df;
-    --hl-string: #0a3069;
-    --hl-number: #0550ae;
+    --hl-string: #116329;
+    --hl-number: #953800;
     --hl-comment: #6e7781;
     --hl-operator: #cf222e;
     --hl-punct: #57606a;
-    --hl-constant: #0550ae;
-    --hl-string-escape: #116329;
+    --hl-constant: #953800;
+    --hl-string-escape: #0a3069;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -52,13 +68,13 @@
         --hl-keyword: #ff7b72;
         --hl-type: #79c0ff;
         --hl-fn: #d2a8ff;
-        --hl-string: #a5d6ff;
-        --hl-number: #79c0ff;
+        --hl-string: #7ee787;
+        --hl-number: #ffa657;
         --hl-comment: #8b949e;
         --hl-operator: #ff7b72;
         --hl-punct: #c9d1d9;
-        --hl-constant: #79c0ff;
-        --hl-string-escape: #7ee787;
+        --hl-constant: #ffa657;
+        --hl-string-escape: #a5d6ff;
     }
 }
 
@@ -81,13 +97,13 @@ html[data-theme="dark"] {
     --hl-keyword: #ff7b72;
     --hl-type: #79c0ff;
     --hl-fn: #d2a8ff;
-    --hl-string: #a5d6ff;
-    --hl-number: #79c0ff;
+    --hl-string: #7ee787;
+    --hl-number: #ffa657;
     --hl-comment: #8b949e;
     --hl-operator: #ff7b72;
     --hl-punct: #c9d1d9;
-    --hl-constant: #79c0ff;
-    --hl-string-escape: #7ee787;
+    --hl-constant: #ffa657;
+    --hl-string-escape: #a5d6ff;
 }
 
 html[data-theme="light"] {
@@ -108,13 +124,13 @@ html[data-theme="light"] {
     --hl-keyword: #cf222e;
     --hl-type: #0550ae;
     --hl-fn: #8250df;
-    --hl-string: #0a3069;
-    --hl-number: #0550ae;
+    --hl-string: #116329;
+    --hl-number: #953800;
     --hl-comment: #6e7781;
     --hl-operator: #cf222e;
     --hl-punct: #57606a;
-    --hl-constant: #0550ae;
-    --hl-string-escape: #116329;
+    --hl-constant: #953800;
+    --hl-string-escape: #0a3069;
 }
 
 *,
@@ -235,6 +251,8 @@ html[data-theme="dark"] .theme-btn .icon-moon {
 .menu-btn {
     display: none;
     flex-direction: column;
+    align-items: center;
+    justify-content: center;
     gap: 4px;
 }
 
@@ -569,8 +587,47 @@ html[data-theme="dark"] .theme-btn .icon-moon {
     color: var(--fg);
 }
 
-/* ---------- 语法高亮（Zine tree-sitter 类名） ---------- */
+/* ---------- 语法高亮（Zine tree-sitter 类名） ----------
+ * tree-sitter 会给同一个 span 叠加多个类（如
+ * "constant variable_builtin type variable" 或
+ * "type constant variable_builtin function_call variable_member variable"），
+ * 所以规则按“越具体越靠后”排列：先给变量默认色，再覆盖函数/类型/常量等。
+ */
 
+/* 普通标识符（变量名、字段名、std 等）保持正文色 */
+.prose pre code .variable {
+    color: var(--fg);
+}
+
+/* 内建类型：u32、void、usize… */
+.prose pre code .type_builtin {
+    color: var(--hl-type);
+}
+
+/* 函数名：定义、调用、内建 */
+.prose pre code .function,
+.prose pre code .function_call,
+.prose pre code .function_builtin {
+    color: var(--hl-fn);
+}
+
+/* 枚举字段 / 标签 / 模块 */
+.prose pre code .label,
+.prose pre code .module {
+    color: var(--hl-type);
+}
+
+/* 内建常量、布尔、字符 */
+.prose pre code .constant_builtin,
+.prose pre code .boolean {
+    color: var(--hl-constant);
+}
+
+.prose pre code .character {
+    color: var(--hl-string);
+}
+
+/* 关键字族 */
 .prose pre code .keyword,
 .prose pre code .keyword_conditional,
 .prose pre code .keyword_function,
@@ -582,22 +639,6 @@ html[data-theme="dark"] .theme-btn .icon-moon {
 .prose pre code .keyword_operator,
 .prose pre code .keyword_type {
     color: var(--hl-keyword);
-}
-
-.prose pre code .type,
-.prose pre code .type_builtin {
-    color: var(--hl-type);
-}
-
-.prose pre code .function,
-.prose pre code .function_builtin,
-.prose pre code .function_call {
-    color: var(--hl-fn);
-}
-
-.prose pre code .label,
-.prose pre code .module {
-    color: var(--hl-type);
 }
 
 .prose pre code .string {
@@ -627,13 +668,6 @@ html[data-theme="dark"] .theme-btn .icon-moon {
 .prose pre code .punctuation_bracket,
 .prose pre code .punctuation_delimiter {
     color: var(--hl-punct);
-}
-
-.prose pre code .constant,
-.prose pre code .constant_builtin,
-.prose pre code .boolean,
-.prose pre code .character {
-    color: var(--hl-constant);
 }
 
 /* console 代码块里的提示符 */
@@ -833,6 +867,21 @@ html[data-theme="dark"] .theme-btn .icon-moon {
 
 .last-updated span {
     font-family: var(--font-mono);
+}
+
+/* ---------- 站点页脚（Powered by Zine） ---------- */
+
+.site-footer {
+    margin-top: 56px;
+    padding-top: 18px;
+    border-top: 1px solid var(--border-soft);
+    color: var(--fg-faint);
+    font-size: 13px;
+    text-align: center;
+}
+
+.site-footer a {
+    color: var(--fg-soft);
 }
 
 /* ---------- 移动端 ---------- */
