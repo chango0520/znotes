@@ -28,7 +28,7 @@
 | `inline for` | 在编译期把循环展开，常用来遍历编译期才知道的类型/字段列表 |
 | `@field(value, name)` | 根据编译期字符串 `name`，直接读取 `value` 的对应字段 |
 
-至于测试用到的 `Io.Writer.Allocating`，前面 [std.Io](/znotes/stdlib/io/) 章节已经讲过，用来接住打印输出做断言。
+至于测试用到的 `Io.Writer.Allocating`，前面 [std.Io](/stdlib/io/) 章节已经讲过，用来接住打印输出做断言。
 
 # [3. 模式一：编译期生成查表]($heading.id("lut"))
 

@@ -27,14 +27,14 @@ bye
 
 # [2. 提前看一眼用到的标准库 API]($heading.id("apis"))
 
-之前的 [std.Io](/znotes/stdlib/io/) 章节重点讲了文件读写，这篇会第一次用到网络相关的 `std.Io.net`，提前认识一下：
+之前的 [std.Io](/stdlib/io/) 章节重点讲了文件读写，这篇会第一次用到网络相关的 `std.Io.net`，提前认识一下：
 
 | API | 是否讲过 | 干什么用 |
 |---|---|---|
-| `takeDelimiter('\n')` / `print` / `flush` | [std.Io](/znotes/stdlib/io/) | 按行读取、格式化写入、刷出缓冲区 |
-| `Io.Reader.fixed` / `Io.Writer.Allocating` | [minigrep](/znotes/projects/minigrep/) | 内存里的读写流，用来免端口单测协议逻辑 |
-| `std.mem.trimEnd` / `std.mem.eql` | [容器与字符串](/znotes/stdlib/containers/) | 去掉行尾 `\r`、判断指令是不是 `quit` |
-| `std.Thread.spawn` / `std.log` | [语法速查](/znotes/syntax/) | 起后台线程处理单个连接、打日志 |
+| `takeDelimiter('\n')` / `print` / `flush` | [std.Io](/stdlib/io/) | 按行读取、格式化写入、刷出缓冲区 |
+| `Io.Reader.fixed` / `Io.Writer.Allocating` | [minigrep](/projects/minigrep/) | 内存里的读写流，用来免端口单测协议逻辑 |
+| `std.mem.trimEnd` / `std.mem.eql` | [容器与字符串](/stdlib/containers/) | 去掉行尾 `\r`、判断指令是不是 `quit` |
+| `std.Thread.spawn` / `std.log` | [语法速查](/syntax/) | 起后台线程处理单个连接、打日志 |
 | **`Io.net.IpAddress.parseIp4`** | **本篇新面孔** | 把 `"127.0.0.1"` 和端口号解析成监听地址 |
 | **`addr.listen` / `server.accept` / `server.deinit`** | **本篇新面孔** | 绑定监听端口、阻塞等待新客户端连入、关闭服务端 |
 | **`stream.reader` / `stream.writer` / `stream.close`** | **本篇新面孔** | 把一个 TCP 连接包装成通用的 `Reader` / `Writer`，最后释放连接 |

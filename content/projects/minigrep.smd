@@ -34,11 +34,11 @@ zig build run -- -i zig README.md
 
 | API | 是否讲过 | 干什么用 |
 |---|---|---|
-| `init.minimal.args.toSlice` | [语法速查](/znotes/syntax/) | 拿到命令行参数切片 |
-| `Io.Dir.cwd().openFile` / `file.reader` / `takeDelimiter` | [std.Io](/znotes/stdlib/io/) | 打开文件、建缓冲读取器、按行读取 |
-| `Io.File.stdout().writer` / `flush` | [std.Io](/znotes/stdlib/io/) | 带缓冲地往终端 stdout 打印 |
-| `Io.Writer.Allocating` | [std.Io](/znotes/stdlib/io/) | 内存里的动态输出流（单测里用来“接住”输出） |
-| `std.mem.eql` / `std.mem.indexOf` | [容器与字符串](/znotes/stdlib/containers/) | 判断字符串相等、查找子串位置 |
+| `init.minimal.args.toSlice` | [语法速查](/syntax/) | 拿到命令行参数切片 |
+| `Io.Dir.cwd().openFile` / `file.reader` / `takeDelimiter` | [std.Io](/stdlib/io/) | 打开文件、建缓冲读取器、按行读取 |
+| `Io.File.stdout().writer` / `flush` | [std.Io](/stdlib/io/) | 带缓冲地往终端 stdout 打印 |
+| `Io.Writer.Allocating` | [std.Io](/stdlib/io/) | 内存里的动态输出流（单测里用来“接住”输出） |
+| `std.mem.eql` / `std.mem.indexOf` | [容器与字符串](/stdlib/containers/) | 判断字符串相等、查找子串位置 |
 | **`Io.Reader.fixed`** | **本篇新面孔** | 和 `Io.Writer.fixed` 刚好相反，把一段内存字符串包装成只读流 `*Io.Reader`，单测神器 |
 | **`std.ascii.eqlIgnoreCase`** | **本篇新面孔** | 忽略 ASCII 大小写比较两个字符串是否相等 |
 | **`std.testing.expect*`** | 简述 | 单元测试断言：`expectEqual` 比数值，`expectEqualStrings` 比字符串，`expectError` 断言应该报错 |
