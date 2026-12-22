@@ -21,7 +21,7 @@
             : "light";
     }
 
-    var themeBtn = document.querySelector("[data-theme]");
+    var themeBtn = document.querySelector("[data-theme-toggle]");
     if (themeBtn) {
         themeBtn.addEventListener("click", function () {
             var next = currentTheme() === "dark" ? "light" : "dark";
@@ -32,7 +32,7 @@
         });
     }
 
-    // 2. 移动端侧边栏
+    // 2. 侧边栏抽屉（移动端）
     var sidebar = document.querySelector("[data-sidebar]");
     var backdrop = document.querySelector("[data-backdrop]");
     var menuBtn = document.querySelector("[data-menu]");

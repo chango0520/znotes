@@ -1,8 +1,0 @@
----
-.title = "Zig",
-.description = "Zig 语言相关笔记：语法、标准库、构建系统",
-.date = .date("2026-12-22T00:00:00"),
-.layout = "section.shtml",
----
-
-Zig 语言的学习笔记，按主题整理。

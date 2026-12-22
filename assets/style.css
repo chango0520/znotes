@@ -359,6 +359,33 @@ html[data-theme="dark"] .theme-btn .icon-moon {
     letter-spacing: -0.02em;
 }
 
+.title-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+}
+
+.title-row .doc-title {
+    margin-bottom: 6px;
+}
+
+.version-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 9px;
+    border: 1px solid var(--accent);
+    border-radius: 999px;
+    background: var(--accent-bg);
+    color: var(--accent-strong);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.6;
+    white-space: nowrap;
+    transform: translateY(-2px);
+}
+
 .doc-desc {
     margin: 0 0 12px;
     color: var(--fg-soft);
@@ -786,6 +813,26 @@ html[data-theme="dark"] .theme-btn .icon-moon {
 
 .pager-title {
     font-weight: 600;
+}
+
+/* ---------- 文末：更新时间 ---------- */
+
+.doc-foot {
+    margin-top: 40px;
+}
+
+.doc-foot .pager {
+    margin-top: 0;
+}
+
+.last-updated {
+    margin-top: 18px;
+    color: var(--fg-faint);
+    font-size: 13px;
+}
+
+.last-updated span {
+    font-family: var(--font-mono);
 }
 
 /* ---------- 移动端 ---------- */

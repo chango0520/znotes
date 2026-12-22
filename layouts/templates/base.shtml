@@ -7,7 +7,7 @@
     <link rel="icon" href="$site.asset('favicon.svg').link()" type="image/svg+xml">
     <link rel="stylesheet" href="$site.asset('style.css').link()">
     <title id="title"><super></title>
-    <script src="$site.asset('main.js').link()"></script>
+    <script defer src="$site.asset('main.js').link()"></script>
 </head>
 <body id="body">
     <header class="topbar">
@@ -18,7 +18,7 @@
             <span class="brand-mark">&gt;_</span>
             <span class="brand-name" :text="$site.title"></span>
         </a>
-        <button class="theme-btn" type="button" aria-label="切换主题" data-theme>
+        <button class="theme-btn" type="button" aria-label="切换主题" data-theme-toggle>
             <svg class="icon-sun" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="5" fill="none" stroke="currentColor" stroke-width="2"></circle><path d="M12 1v3M12 20v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M1 12h3M20 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path></svg>
             <svg class="icon-moon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></path></svg>
         </button>
@@ -27,14 +27,16 @@
         <nav class="sidebar" data-sidebar>
             <div class="nav-list">
                 <ctx :loop="$site.page('').subpages()">
-                    <div :if="$loop.it.isSection()" class="nav-group">
-                        <a class="nav-section" href="$loop.it.link()" :text="$loop.it.title"></a>
-                        <ul :loop="$loop.it.subpages()">
-                            <li>
-                                <a class="$loop.it.isCurrent().then('nav-item active', 'nav-item')" href="$loop.it.link()" :text="$loop.it.title"></a>
-                            </li>
-                        </ul>
-                    </div>
+                    <ctx :if="$loop.it.isSection()">
+                        <div class="nav-group">
+                            <a class="nav-section" href="$loop.it.link()" :text="$loop.it.title"></a>
+                            <ul :loop="$loop.it.subpages()">
+                                <li>
+                                    <a class="$loop.it.isCurrent().then('nav-item active', 'nav-item')" href="$loop.it.link()" :text="$loop.it.title"></a>
+                                </li>
+                            </ul>
+                        </div>
+                    </ctx>
                     <ctx :if="$loop.it.isSection().not()">
                         <a class="$loop.it.isCurrent().then('nav-item active', 'nav-item')" href="$loop.it.link()" :text="$loop.it.title"></a>
                     </ctx>

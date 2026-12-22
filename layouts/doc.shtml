@@ -5,10 +5,15 @@
         <header class="doc-head">
             <div class="crumbs">
                 <a href="$site.page('').link()">首页</a>
-                <span class="sep">/</span>
-                <a href="$page.parentSection().link()" :text="$page.parentSection().title"></a>
+                <ctx :if="$page.parentSection().link().eql($site.page('').link()).not()">
+                    <span class="sep">/</span>
+                    <a href="$page.parentSection().link()" :text="$page.parentSection().title"></a>
+                </ctx>
             </div>
-            <h1 class="doc-title" :text="$page.title"></h1>
+            <div class="title-row">
+                <h1 class="doc-title" :text="$page.title"></h1>
+                <span class="version-badge" :if="$page.custom.has('zig_version')">Zig <span :text="$page.custom.get('zig_version')"></span></span>
+            </div>
             <p class="doc-desc" :if="$page.description.len().gt(0)" :text="$page.description"></p>
         </header>
         <div class="doc-body">
@@ -18,19 +23,26 @@
             </aside>
             <div class="prose" :html="$page.content()"></div>
         </div>
-        <footer class="pager">
-            <ctx :if="$page.prevPage?()">
-                <a class="pager-link prev" href="$if.link()">
-                    <span class="pager-label">← 上一篇</span>
-                    <span class="pager-title" :text="$if.title"></span>
-                </a>
+        <footer class="doc-foot">
+            <ctx :if="$page.hasPrev().or($page.hasNext())">
+                <nav class="pager">
+                    <ctx :if="$page.prevPage?()">
+                        <a class="pager-link prev" href="$if.link()">
+                            <span class="pager-label">← 上一篇</span>
+                            <span class="pager-title" :text="$if.title"></span>
+                        </a>
+                    </ctx>
+                    <ctx :if="$page.nextPage?()">
+                        <a class="pager-link next" href="$if.link()">
+                            <span class="pager-label">下一篇 →</span>
+                            <span class="pager-title" :text="$if.title"></span>
+                        </a>
+                    </ctx>
+                </nav>
             </ctx>
-            <ctx :if="$page.nextPage?()">
-                <a class="pager-link next" href="$if.link()">
-                    <span class="pager-label">下一篇 →</span>
-                    <span class="pager-title" :text="$if.title"></span>
-                </a>
-            </ctx>
+            <div class="last-updated">
+                Last updated: <span :text="$page.date.format('2006/1/2 15:04')"></span>
+            </div>
         </footer>
     </article>
 </main>
