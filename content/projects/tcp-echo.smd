@@ -1,0 +1,110 @@
+---
+.title = "TCP Echo 服务：协议层与传输层解耦",
+.description = "用 std.Io.net 搭并发 TCP 服务，把协议处理抽离 socket 实现内存级单测。",
+.date = .date("2026-12-22T19:20:00"),
+.layout = "doc.shtml",
+---
+
+> 本篇 `handleSession` 单测与 `runServer` 编译均已通过 `zig test` 验证（对应版本见标题徽章）。
+
+# [1. 架构分层：协议逻辑不碰 Socket]($heading.id("arch"))
+
+写网络服务最容易写成一坨 `while (accept)` 里塞满解析、状态、回包。拆成三层立刻清爽：
+
+```
+tcp-echo/
+└── src/
+    ├── main.zig       # 入口：读取端口配置，启动 runServer
+    ├── server.zig     # 传输层：listen / accept / 线程调度 / stream.close
+    └── protocol.zig   # 协议层：handleSession(*Io.Reader, *Io.Writer)（纯流逻辑）
+```
+
+**收益**：协议层根本不知道数据来自 TCP、Unix Socket 还是内存字符串——改协议、加指令、修边界 bug 时，**不用起服务也不用开 `nc`**，直接 `zig test`。
+
+# [2. 协议层（`protocol.zig`）]($heading.id("protocol"))
+
+```zig
+const std = @import("std");
+const Io = std.Io;
+
+/// 协议层：只依赖 *Io.Reader / *Io.Writer，不依赖 socket
+/// 返回处理的有效消息行数
+pub fn handleSession(reader: *Io.Reader, writer: *Io.Writer) !usize {
+    var count: usize = 0;
+    while (try reader.takeDelimiter('\n')) |raw| {
+        // 兼容 telnet / Windows 客户端发来的 \r\n
+        const line = std.mem.trimEnd(u8, raw, "\r");
+        if (std.mem.eql(u8, line, "quit")) {
+            try writer.writeAll("bye\n");
+            try writer.flush();
+            break;
+        }
+        count += 1;
+        try writer.print("echo: {s}\n", .{line});
+        try writer.flush(); // 交互协议每条响应都必须 flush
+    }
+    return count;
+}
+```
+
+# [3. 传输层（`server.zig`）]($heading.id("server"))
+
+传输层只做两件事：**管理连接生命周期（`defer close`）** 和 **并发调度**。
+
+```zig
+/// 传输层：负责把 Stream 适配成 Reader / Writer，并保证 close
+pub fn serveClient(io: Io, stream: Io.net.Stream) void {
+    defer stream.close(io);
+
+    var rbuf: [1024]u8 = undefined;
+    var wbuf: [1024]u8 = undefined;
+    var sr = stream.reader(io, &rbuf);
+    var sw = stream.writer(io, &wbuf);
+
+    _ = handleSession(&sr.interface, &sw.interface) catch |err| {
+        std.log.warn("client error: {t}", .{err});
+    };
+}
+
+pub fn runServer(io: Io, port: u16) !void {
+    const addr = try Io.net.IpAddress.parseIp4("127.0.0.1", port);
+    var server = try addr.listen(io, .{ .reuse_address = true });
+    defer server.deinit(io);
+
+    std.log.info("listening on 127.0.0.1:{d}", .{port});
+    while (true) {
+        const stream = server.accept(io) catch |err| {
+            std.log.err("accept failed: {t}", .{err});
+            continue;
+        };
+        const t = std.Thread.spawn(.{}, serveClient, .{ io, stream }) catch |err| {
+            // 线程创建失败时必须手动关 socket，否则泄漏文件描述符！
+            stream.close(io);
+            std.log.err("spawn failed: {t}", .{err});
+            continue;
+        };
+        t.detach();
+    }
+}
+```
+
+# [4. 不开端口直接测协议层]($heading.id("test"))
+
+```zig
+test "handleSession without real socket" {
+    const raw = "hello\r\nzig\nquit\nignored\n";
+    var r = Io.Reader.fixed(raw);
+    var aw: Io.Writer.Allocating = .init(std.testing.allocator);
+    defer aw.deinit();
+
+    const n = try handleSession(&r, &aw.writer);
+    try std.testing.expectEqual(@as(usize, 2), n);
+    try std.testing.expectEqualStrings("echo: hello\necho: zig\nbye\n", aw.written());
+}
+```
+
+# [5. 生产级演进方向]($heading.id("next"))
+
+1. **单个连接报错别崩掉整个进程**：`serveClient` 内部消化并打日志，而不是把错误一路抛出 `accept` 循环。
+2. **`reuse_address = true`**：重启服务时避免被 `TIME_WAIT` 卡住报端口占用。
+3. **线程爆炸风险**：这个玩具版是「一连接一线程」，真上线要把 `std.Thread.spawn` 换成固定大小线程池或异步 I/O 调度——**而且因为协议层已解耦，`protocol.zig` 一行都不用动**。

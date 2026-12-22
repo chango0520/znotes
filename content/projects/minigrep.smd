@@ -1,0 +1,156 @@
+---
+.title = "minigrep：CLI 分层与可测试架构",
+.description = "把参数解析、匹配算法与文件 I/O 彻底拆开，核心逻辑用内存流直接跑单元测试。",
+.date = .date("2026-12-22T19:10:00"),
+.layout = "doc.shtml",
+---
+
+> 本篇所有代码与测试用例均已通过 `zig test` 验证（对应版本见标题徽章）。
+
+# [1. 架构分层：别把所有东西塞进 `main.zig`]($heading.id("arch"))
+
+一个好维护的 CLI 工具只需要三层，**单向依赖，越往下越纯粹**：
+
+```
+minigrep/
+├── build.zig
+└── src/
+    ├── main.zig      # 薄入口：拿 init.minimal.args、开文件、调 core、flush stdout
+    ├── config.zig    # 参数层：[]const []const u8 -> Config（纯函数，无进程依赖）
+    └── search.zig    # 核心层：匹配逻辑 + runSearch(*Io.Reader, *Io.Writer)（无文件依赖）
+```
+
+**为什么要这么拆？**
+- `config.zig` 不碰 `std.process.Init`，测试时随便传切片就能测 `-i`、缺参数等边界。
+- `search.zig` 不碰 `Io.Dir` / `Io.File`，只认抽象的 `*Io.Reader` 和 `*Io.Writer`——**生产传文件，单测传内存**，毫秒级跑完。
+
+# [2. 参数解析层（`config.zig`）]($heading.id("config"))
+
+```zig
+const std = @import("std");
+
+pub const Config = struct {
+    query: []const u8,
+    path: []const u8,
+    ignore_case: bool = false,
+};
+
+pub const ParseError = error{MissingArgs};
+
+/// 纯函数：不碰全局环境，随便传切片就能单测
+pub fn parseArgs(args: []const []const u8) ParseError!Config {
+    var ignore_case = false;
+    var pos: [2][]const u8 = undefined;
+    var n: usize = 0;
+
+    // 跳过 argv[0]
+    for (args[1..]) |arg| {
+        if (std.mem.eql(u8, arg, "-i")) {
+            ignore_case = true;
+        } else if (n < 2) {
+            pos[n] = arg;
+            n += 1;
+        }
+    }
+    if (n < 2) return error.MissingArgs;
+    return .{ .query = pos[0], .path = pos[1], .ignore_case = ignore_case };
+}
+```
+
+# [3. 核心业务层（`search.zig`）]($heading.id("search"))
+
+```zig
+const Io = @import("std").Io;
+
+/// 纯函数：大小写不敏感子串查找
+fn containsIgnoreCase(haystack: []const u8, needle: []const u8) bool {
+    if (needle.len == 0) return true;
+    if (needle.len > haystack.len) return false;
+    for (0..haystack.len - needle.len + 1) |i| {
+        if (std.ascii.eqlIgnoreCase(haystack[i..][0..needle.len], needle)) return true;
+    }
+    return false;
+}
+
+/// 纯函数：单行匹配逻辑
+pub fn lineMatches(line: []const u8, query: []const u8, ignore_case: bool) bool {
+    if (ignore_case) {
+        return containsIgnoreCase(line, query);
+    }
+    return std.mem.indexOf(u8, line, query) != null;
+}
+
+/// 核心业务：只依赖抽象 *Io.Reader / *Io.Writer，不绑死文件或 stdout
+pub fn runSearch(reader: *Io.Reader, writer: *Io.Writer, query: []const u8, ignore_case: bool) !usize {
+    var line_no: usize = 0;
+    var hits: usize = 0;
+    while (try reader.takeDelimiter('\n')) |line| {
+        line_no += 1;
+        if (lineMatches(line, query, ignore_case)) {
+            hits += 1;
+            try writer.print("{d}: {s}\n", .{ line_no, line });
+        }
+    }
+    return hits;
+}
+```
+
+> 关键点：0.17 标准库 `std.ascii` **没有** `indexOfIgnoreCase`，自己用 `std.ascii.eqlIgnoreCase` 写 6 行既清晰又零依赖。
+
+# [4. 薄入口（`main.zig`）]($heading.id("main"))
+
+`main.zig` 只负责把“真实世界”的资源接进核心层：
+
+```zig
+pub fn main(init: std.process.Init) !void {
+    const io = init.io;
+    const args = try init.minimal.args.toSlice(init.arena.allocator());
+    const cfg = try config.parseArgs(args);
+
+    const file = try Io.Dir.cwd().openFile(io, cfg.path, .{});
+    defer file.close(io);
+
+    var rbuf: [4096]u8 = undefined;
+    var fr = file.reader(io, &rbuf);
+
+    var wbuf: [4096]u8 = undefined;
+    var fw = Io.File.stdout().writer(io, &wbuf);
+    defer fw.interface.flush() catch {};
+
+    _ = try search.runSearch(&fr.interface, &fw.interface, cfg.query, cfg.ignore_case);
+}
+```
+
+# [5. 零磁盘 I/O 的单元测试]($heading.id("tests"))
+
+解耦的回报就在这一刻——**不用创建临时文件、不用起子进程**：
+
+```zig
+test "parseArgs basic and -i flag" {
+    const c1 = try parseArgs(&.{ "minigrep", "zig", "README.md" });
+    try std.testing.expectEqualStrings("zig", c1.query);
+    try std.testing.expectEqualStrings("README.md", c1.path);
+    try std.testing.expect(!c1.ignore_case);
+
+    const c2 = try parseArgs(&.{ "minigrep", "-i", "zig", "a.txt" });
+    try std.testing.expect(c2.ignore_case);
+    try std.testing.expectError(error.MissingArgs, parseArgs(&.{ "minigrep", "only_one" }));
+}
+
+test "runSearch decoupled with in-memory reader/writer" {
+    const input = "Hello Zig\nhello rust\nZIG 0.17\n";
+    var r = Io.Reader.fixed(input);
+    var aw: Io.Writer.Allocating = .init(std.testing.allocator);
+    defer aw.deinit();
+
+    const hits = try runSearch(&r, &aw.writer, "zig", true);
+    try std.testing.expectEqual(@as(usize, 2), hits);
+    try std.testing.expectEqualStrings("1: Hello Zig\n3: ZIG 0.17\n", aw.written());
+}
+```
+
+# [6. 一句话复盘]($heading.id("summary"))
+
+1. **核心函数别收 `Io.File` 或路径字符串**，收 `*Io.Reader` / `*Io.Writer`。
+2. **`main.zig` 控制在 30 行内**，只做资源申请、`defer` 释放和错误边界。
+3. 想支持从 `stdin` 读？在 `main.zig` 多加一行分支把 `Io.File.stdin().reader(...)` 传进同一个 `runSearch` 即可，`search.zig` 一行不用改。

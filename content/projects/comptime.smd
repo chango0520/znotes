@@ -1,0 +1,132 @@
+---
+.title = "comptime 与泛型实战：三个真会用到的模式",
+.description = "编译期查表、零堆分配泛型容器、以及新版 @typeInfo SoA 结构体反射。",
+.date = .date("2026-12-22T19:30:00"),
+.layout = "doc.shtml",
+---
+
+> 本篇所有测试用例均已通过 `zig test` 验证（对应版本见标题徽章）。
+
+# [1. 心智模型：没有宏，没有模板特化，只有 Zig]($heading.id("mental-model"))
+
+Zig 把「编译期元编程」收敛成了一个概念：**在编译期跑普通的 Zig 代码**。
+
+日常工程里别炫技，真正高频、值得用的就三个模式：**查表**、**泛型容器**、**轻量反射**。
+
+# [2. 模式一：编译期生成查表（零启动开销）]($heading.id("lut"))
+
+适合 CRC 表、字符分类表、状态转移表——**把计算挪到编译期，运行时只剩一次数组下标访问**。
+
+```zig
+const std = @import("std");
+const Io = std.Io;
+
+// 顶层 const 初始化块本身就是 comptime，不用多写 comptime 关键字
+const ascii_lower_table: [256]u8 = blk: {
+    var t: [256]u8 = undefined;
+    for (0..256) |i| {
+        t[i] = if (i >= 'A' and i <= 'Z') @intCast(i + 32) else @intCast(i);
+    }
+    break :blk t;
+};
+
+fn fastLower(b: u8) u8 {
+    return ascii_lower_table[b];
+}
+```
+
+# [3. 模式二：泛型容器 `RingBuf(T, cap)`]($heading.id("generic"))
+
+Zig 的泛型就是「**返回 `type` 的普通函数**」，配合 `@compileError` 在编译期就把非法参数拦住：
+
+```zig
+pub fn RingBuf(comptime T: type, comptime cap: usize) type {
+    if (cap == 0) @compileError("RingBuf capacity must be > 0");
+    return struct {
+        const Self = @This();
+        buf: [cap]T = undefined,
+        head: usize = 0,
+        len: usize = 0,
+
+        pub fn push(self: *Self, item: T) bool {
+            if (self.len == cap) return false;
+            self.buf[(self.head + self.len) % cap] = item;
+            self.len += 1;
+            return true;
+        }
+
+        pub fn pop(self: *Self) ?T {
+            if (self.len == 0) return null;
+            const v = self.buf[self.head];
+            self.head = (self.head + 1) % cap;
+            self.len -= 1;
+            return v;
+        }
+    };
+}
+```
+
+**为什么适合解耦？** 固定容量、零堆分配、不绑定任何分配器——嵌在协议解析器、日志缓冲、嵌入式驱动里都极其干净。
+
+# [4. 模式三：`@typeInfo` 反射（注意 0.17 SoA 新布局！）]($heading.id("reflect"))
+
+> **避坑预警**：网上的老教程几乎都在写 `info.@"struct".fields`。从 **Zig 0.17 起**，`@typeInfo(T).@"struct"` 改成了 **SoA 布局**：`field_names`、`field_types`、`field_attrs` 三个等长切片！
+
+```zig
+/// 自动按字段打印任意结构体（零运行时类型标签）
+pub fn dumpStruct(value: anytype, writer: *Io.Writer) !void {
+    const T = @TypeOf(value);
+    const info = @typeInfo(T);
+    if (info != .@"struct") @compileError("dumpStruct expects a struct");
+
+    const s = info.@"struct";
+    try writer.writeAll("{ ");
+    inline for (s.field_names, 0..) |name, i| {
+        if (i > 0) try writer.writeAll(", ");
+        try writer.print("{s}=", .{name});
+        const fv = @field(value, name);
+        if (s.field_types[i] == []const u8) {
+            try writer.print("\"{s}\"", .{fv});
+        } else {
+            try writer.print("{any}", .{fv});
+        }
+    }
+    try writer.writeAll(" }");
+}
+```
+
+# [5. 单元测试验证]($heading.id("tests"))
+
+```zig
+test "comptime lookup table" {
+    try std.testing.expectEqual(@as(u8, 'z'), fastLower('Z'));
+    try std.testing.expectEqual(@as(u8, 'a'), fastLower('a'));
+    try std.testing.expectEqual(@as(u8, '9'), fastLower('9'));
+}
+
+test "generic RingBuf" {
+    var q: RingBuf(u32, 2) = .{};
+    try std.testing.expect(q.push(10));
+    try std.testing.expect(q.push(20));
+    try std.testing.expect(!q.push(30)); // 满了
+    try std.testing.expectEqual(@as(?u32, 10), q.pop());
+    try std.testing.expect(q.push(30));
+    try std.testing.expectEqual(@as(?u32, 20), q.pop());
+    try std.testing.expectEqual(@as(?u32, 30), q.pop());
+    try std.testing.expectEqual(@as(?u32, null), q.pop());
+}
+
+test "comptime struct dump" {
+    const User = struct { name: []const u8, age: u8, active: bool };
+    var aw: Io.Writer.Allocating = .init(std.testing.allocator);
+    defer aw.deinit();
+
+    try dumpStruct(User{ .name = "zig", .age = 10, .active = true }, &aw.writer);
+    try std.testing.expectEqualStrings("{ name=\"zig\", age=10, active=true }", aw.written());
+}
+```
+
+# [6. 架构上的克制]($heading.id("restraint"))
+
+1. **别为了炫技滥用 `anytype`**：公共边界（模块对外 API）尽量写清具体类型或接口，读起来清楚、报错信息也短。
+2. **报错信息要对人友好**：类型/参数不对时第一时间用 `@compileError("...")` 明确告诉调用方哪里错了，比让编译器甩出 30 行栈展开强十倍。
