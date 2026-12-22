@@ -1,73 +1,30 @@
 ---
 .title = "Zig 0.17.1 语法速查",
 .description = "面向有 C/C++/Python 基础、学过旧版 ziglings 的 Zig 0.17.1 语法速查，覆盖 0.17 与旧版的关键差异。",
-.date = .date("2026-12-22T15:04:00"),
+.date = .date("2026-12-22T17:20:00"),
 .layout = "doc.shtml",
 .custom = .{
     .zig_version = "0.17.1",
 },
 ---
 
-> 本机环境：`/opt/zig/zig` = **0.17.1**（aarch64-linux）。
-> 面向：有 C/C++/Python 基础、学过旧版 ziglings，想快速捡起 Zig 并同步 0.17 变化。
-> 文中所有片段都在本机 0.17.1 实际编译/运行验证过；API 以 `/opt/zig/lib/std` 和 `/opt/zig/doc/langref.html` 为准。
-> 代码片段默认已写 `const std = @import("std");`；出现 `init` / `io` / `gpa` 的片段放在 `pub fn main(init: std.process.Init) !void` 里。
-
-
-# [0. 0.17 与旧版 ziglings 的关键差异]($heading.id("s1"))
-
-旧代码最容易挂的地方，先看这张表：
-
-| 旧写法（≤0.15 常见） | 0.17.1 写法 |
-| --- | --- |
-| `std.io.getStdOut().writer()` | `std.Io.File.stdout().writer(io, &buf)`，I/O 都要传 `io`，缓冲写要 `flush()` |
-| `pub fn main() !void` + `std.process.argsAlloc` | `pub fn main(init: std.process.Init) !void`，用 `init.io / init.gpa / init.arena / init.minimal.args / init.environ_map` |
-| `std.fs.cwd().readFileAlloc(alloc, path, max)` | `std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .limited(max))` |
-| `std.fs.cwd().writeFile(...)` | `std.Io.Dir.cwd().writeFile(io, .{ .sub_path = ..., .data = ... })` |
-| `std.ArrayList(T).init(alloc)` / `ArrayListUnmanaged` | `var list: std.ArrayList(T) = .empty;`，方法显式传分配器：`append(gpa, x)` |
-| `std.time.sleep(ns)` | `try io.sleep(.fromMilliseconds(10), .awake)` |
-| `@cImport({ @cInclude("stdio.h"); })` | **已移除**。用 `extern fn` / `std.c`，头文件用 build.zig 的 translate-c |
-| `std.builtin.Type` / `OptimizeMode` | `std.lang.Type` / `std.lang.Optimize`（`.debug/.safe/.fast/.small`） |
-| `@enumFromInt` / `@intFromEnum`（可用但 deprecated） | `@fromBackingInt` / `@backingInt` |
-| `@typeInfo(T).@"struct".fields` | `field_names` / `field_types` / `field_attrs`（SoA 风格） |
-| `{s}` 打印 error / enum | `{t}`；slice/array 不能用 `{}`，要 `{s}` 或 `{any}` |
-| 自定义格式化 `format(self, fmt, opts, writer)` | `pub fn format(self, w: *std.Io.Writer) std.Io.Writer.Error!void`，用 `{f}` |
-| `usingnamespace`、`async/await`、`errdefer \|err\|`、`void{}` | 均已移除 |
-| `@import("builtin").cpu / .os` | `.target.cpu / .target.os`（旧字段仍可用但 deprecated） |
-
-另外：`std.fs`、`std.io`、`std.time.sleep`、`std.process.argsAlloc` 等旧入口都已经不存在或只剩 deprecated 别名，直接看 `std.Io` / `std.process.Init`。
+> 默认前提：已导入 `const std = @import("std"); const Io = std.Io;`；用到 `init`/`io`/`gpa`/`arena` 的片段位于 `pub fn main(init: std.process.Init) !void` 内。
 
 ---
 
-# [1. 工具链与项目骨架]($heading.id("s2"))
+# [1. CLI 与最小 `build.zig`]($heading.id("s1"))
 
 ```sh
-zig version                       # 0.17.1
-zig run hello.zig                 # 编译并运行
-zig run hello.zig -- a b c        # 程序参数（-- 后面传给程序）
-zig test foo.zig                  # 运行 test 块
-zig test foo.zig --test-filter add
-zig build-exe hello.zig -O ReleaseFast   # 生成可执行文件
-zig build                         # 按 build.zig 构建到 zig-out/
-zig build run -- arg1             # 运行 build.zig 里的 run 步骤
-zig build test                    # 运行测试
-zig build --release=fast          # 或 -Doptimize=fast / safe / small / debug
-zig build -Dtarget=aarch64-linux
-zig fmt src/                      # 格式化
+zig run main.zig -- arg1 arg2          # 运行并传参
+zig test foo.zig --test-filter add     # 过滤运行测试
+zig build-exe main.zig -O ReleaseFast  # 单文件编译（可选 -lc）
+zig build run -- arg1                  # 运行构建产物
+zig build -Doptimize=fast -Dtarget=aarch64-linux
+zig fmt src/ && zig std                # 格式化 / 本地标准库文档
 ```
-
-`zig init` 会生成：
-
-```
-build.zig
-build.zig.zon
-src/main.zig      # 可执行文件入口
-src/root.zig      # 库模块入口
-```
-
-最小 `build.zig`（0.17 风格：`addExecutable` 用 `root_module`）：
 
 ```zig
+// build.zig
 const std = @import("std");
 
 pub fn build(b: *std.Build) void {
@@ -86,1182 +43,483 @@ pub fn build(b: *std.Build) void {
 
     const run_cmd = b.addRunArtifact(exe);
     run_cmd.step.dependOn(b.getInstallStep());
-    run_cmd.addPassthruArgs(); // 把 `zig build run -- xxx` 的参数传给程序
-    const run_step = b.step("run", "Run the app");
-    run_step.dependOn(&run_cmd.step);
+    run_cmd.addPassthruArgs(); // 透传 `zig build run -- ...` 参数
+    b.step("run", "Run app").dependOn(&run_cmd.step);
 
     const tests = b.addTest(.{ .root_module = exe.root_module });
-    const run_tests = b.addRunArtifact(tests);
-    const test_step = b.step("test", "Run tests");
-    test_step.dependOn(&run_tests.step);
+    b.step("test", "Run tests").dependOn(&b.addRunArtifact(tests).step);
 }
-```
-
-`build.zig.zon` 直接用 `zig init` 生成；主要字段：`.name`（枚举字面量，如 `.demo`）、`.version`、`.fingerprint`（不要手改）、`.minimum_zig_version = "0.17.1"`、`.dependencies`、`.paths`。
-
-模块导入：
-
-```zig
-const util = @import("util.zig");      // 同目录/相对路径文件
-const mylib = @import("mylib");        // build.zig 里 imports 注册的模块名
-const builtin = @import("builtin");    // 编译器提供的目标信息
-const root = @import("root");
 ```
 
 ---
 
-# [2. Hello World 与 main(init)]($heading.id("s3"))
+# [2. 入口 `main(init)` 与标准输出]($heading.id("s2"))
 
 ```zig
 const std = @import("std");
 const Io = std.Io;
 
 pub fn main(init: std.process.Init) !void {
-    const io = init.io;                  // 所有 I/O 都要带上它
-    const gpa = init.gpa;                // 通用分配器（Debug 下自动查泄漏）
-    const arena = init.arena.allocator(); // 进程级 arena，不用逐个 free
+    const io = init.io;                   // I/O 句柄（文件/时间/随机/锁）
+    const gpa = init.gpa;                 // 通用分配器（Debug 查泄漏）
+    const arena = init.arena.allocator(); // 进程级 arena，勿手动 deinit
 
-    // 1) 写 stderr：不缓冲、忽略错误，最适合调试
-    std.debug.print("debug: {s}\n", .{"hello"});
+    // 1) 参数与环境变量
+    const args = try init.minimal.args.toSlice(arena); // []const [:0]const u8
+    const home = init.environ_map.get("HOME") orelse "";
+    _ = .{ gpa, args, home };
 
-    // 2) 写 stdout：带缓冲区，必须 flush
+    // 2) stderr 调试输出（无缓冲、忽略错误）
+    std.debug.print("debug: {s}\n", .{"hi"});
+
+    // 3) stdout 无缓冲直写
+    try Io.File.stdout().writeStreamingAll(io, "raw\n");
+
+    // 4) stdout 带缓冲格式化输出（必须 flush）
     var buf: [1024]u8 = undefined;
     var fw = Io.File.stdout().writer(io, &buf);
     const out = &fw.interface;
     defer out.flush() catch {};
-    try out.print("hello {s}, answer={d}\n", .{ "zig", 42 });
-
-    // 3) 直接无缓冲写 stdout
-    try Io.File.stdout().writeStreamingAll(io, "raw stdout\n");
-
-    _ = gpa;
-    _ = arena;
+    try out.print("hello {s} {d}\n", .{ "zig", 42 });
 }
-```
-
-`main` 的合法形式（`std/start.zig`）：
-
-- `pub fn main() void` / `pub fn main() !void`
-- `pub fn main(init: std.process.Init) !void`（推荐）
-- `pub fn main(init: std.process.Init.Minimal) !void`
-- 返回 `u8` / `!u8` 可作为进程退出码
-
-`std.process.Init` 常用字段：
-
-| 字段 | 用途 |
-| --- | --- |
-| `init.io` | `std.Io` 实例，文件/网络/时间/随机/互斥都用它 |
-| `init.gpa` | 通用分配器，临时堆分配用 |
-| `init.arena` | `*std.heap.ArenaAllocator`，`init.arena.allocator()`，进程结束统一释放 |
-| `init.minimal.args` | 命令行参数，`toSlice(alloc)` 得到 `[][:0]const u8` |
-| `init.environ_map` | 环境变量 map，`.get("HOME") ?[]const u8` |
-| `init.preopens` | WASI 预打开目录 |
-
-**写可复用函数时不要把 io/allocator 写死**，当作参数传进去：
-
-```zig
-fn greet(w: *std.Io.Writer, name: []const u8) std.Io.Writer.Error!void {
-    try w.print("hi, {s}\n", .{name});
-}
-// 调用：try greet(out, "zig");
 ```
 
 ---
 
-# [3. 变量、类型与运算]($heading.id("s4"))
+# [3. 变量、类型与运算]($heading.id("s3"))
 
 ```zig
-const a: i32 = 42;          // 不可变（优先用 const）
-var b: i64 = 1_000_000;     // 可变
-b += 1;
-const hex = 0xFF_FF;        // 下划线只是分隔符
-const bin = 0b1010_1010;
-const fl: f64 = 1.5e-3;
-const ok: bool = true;
-const nothing: void = {};
-const uninit: u8 = undefined; // 未初始化；读它 = 未定义行为/安全模式 panic
-_ = uninit;                   // 未使用的变量要显式丢弃
+const a: i32 = 42;             // 不可变；非 void 返回值/变量必须使用或 `_ = x;`
+var b: u8 = 250;               // 可变；不允许遮蔽外层同名变量
+const nothing: void = {};      // 唯一值是 {}
+const uninit: u8 = undefined;  // 读 = UB / 安全模式 panic
+_ = .{ a, nothing, uninit };
 
-std.debug.print("{d} {d} {d} {d} {}\n", .{ a, hex, bin, fl, ok });
-_ = nothing;
-```
+// 溢出行为：默认 panic(Debug/Safe) / UB(Fast)
+b +%= 10;                                      // wrapping: 4（同 -% *%）
+const sat = @as(u8, 250) +| 10;                // saturating: 255（同 -| *|）
+const ov = @addWithOverflow(@as(u8, 250), 10); // .{ 4, 1 }
+const safe = try std.math.add(u8, 200, 10);    // 溢出返回 error.Overflow
 
-类型要点：
-
-- 整数 `i8..i128`、`u8..u128`，以及任意位宽 `u1/u3/i7/...`；`isize/usize` 与指针同宽。
-- 浮点 `f16/f32/f64/f80/f128`；`comptime_int` / `comptime_float` 是编译期无限精度字面量。
-- 没有隐式窄化：`u8` ↔ `u32` 必须显式转换；`comptime_int` 字面量可直接放入已知类型。
-- 布尔运算用 `and` / `or` / `!`，不是 `&&` / `||`。
-- 变量不允许遮蔽外层同名变量（内层 block 结束后再声明可以）。
-
-整数运算与转换：
-
-```zig
-var x: u8 = 250;
-x +%= 10;                                 // wrapping：4
-const sat = @as(u8, 250) +| 10;           // saturating：255
-
+// 显式转换（无隐式窄化；print 元组内无推断目标需加 @as）
 const n: i32 = -7;
-const u: u64 = @intCast(@abs(n));         // @intCast：结果类型由左边推断
+const u: u64 = @intCast(@abs(n));
 const f: f64 = @floatFromInt(u);
-const back: u32 = @intFromFloat(f);
-const small: u8 = @truncate(@as(u32, 0x1234)); // 0x34
+const i: u32 = @intFromFloat(f);
+const tr: u8 = @truncate(@as(u32, 0x1234));    // 0x34
 const bits: u32 = @bitCast(@as(f32, 1.0));     // 0x3f800000
-
-std.debug.print("sat={d} u={d} back={d} small={d} bits={x} f={d}\n", .{
-    sat, u, back, small, bits, f,
-});
-
-// 在 print 的元组里没有推断目标，要用 @as 指定结果类型
-std.debug.print("{d}\n", .{@as(u8, @intCast(65))});
+const ceil_v = @divCeil(5, 3);                 // 2
+_ = .{ sat, ov, safe, i, tr, bits, ceil_v };
 ```
-
-运算符：`+ - * / %`、`<< >>`、`& | ^ ~`、比较 `== != < <= > >=`。
-整数溢出（`+ - *`、`@intCast` 越界、数组越界）在 Debug/ReleaseSafe 会 panic，ReleaseFast 是 UB；需要环绕用 `+% -% *%`，饱和用 `+| -| *|`。
 
 ---
 
-# [4. 控制流]($heading.id("s5"))
+# [4. 控制流、`switch` 与 `defer`]($heading.id("s4"))
 
 ```zig
-// if 是表达式
+// if / while / for 都是表达式
 const msg = if (x > 0) "pos" else "non-pos";
+if (maybe) |v| _ = v;
+if (mayFail(5)) |v| { _ = v; } else |err| { std.debug.print("{t}\n", .{err}); }
 
-// optional 捕获
-if (maybe) |v| { std.debug.print("{d}\n", .{v}); }
-
-// error union 捕获
-if (mayFail(5)) |v| {
-    std.debug.print("ok {d}\n", .{v});
-} else |err| {
-    std.debug.print("err {t}\n", .{err});
-}
-
-// while：条件 + 继续表达式
+// while 带继续表达式 / 捕获 optional
 var i: usize = 0;
-var sum: i32 = 0;
-while (i < 5) : (i += 1) {
-    sum += @intCast(i);
+while (i < 5) : (i += 1) {}
+while (iter.next()) |v| _ = v;
+
+// for：值+下标 / range / 可变引用
+for (items, 0..) |item, idx| _ = .{ item, idx };
+for (0..3) |k| _ = k;
+for (&arr) |*p| p.* += 1;
+
+// 标签块 / 跳出外层循环
+const val = blk: { break :blk 42; };
+outer: for (0..3) |r| {
+    for (0..3) |c| if (r == c) break :outer;
 }
 
-// while 捕获 optional / error union
-var it: i32 = 0;
-while (next(&it)) |v| {
-    std.debug.print("next={d}\n", .{v});
-}
-
-var j: i32 = -1;
-while (mayFail(j)) |v| {
-    std.debug.print("ok={d}\n", .{v});
-} else |err| {
-    std.debug.print("err={t}\n", .{err});
-}
-
-// while / for 也可以作为表达式，break 带值
-const found = while (i < 10) : (i += 1) {
-    if (i == 5) break i;
-} else 99;
-
-// for：元素 + 下标；对 range 迭代；可变引用
-for (items, 0..) |item, idx| {
-    std.debug.print("{d}:{d}\n", .{ idx, item });
-}
-for (0..3) |k| {
-    std.debug.print("{d}\n", .{k});
-}
-for (&arr) |*p| { p.* += 1; }
-
-// 标签：break / continue 到指定循环或块
-outer: for (0..3) |row| {
-    for (0..3) |col| {
-        if (row == 1 and col == 1) break :outer;
-    }
-}
-
-// 块也是表达式，用 标签 + break 给值
-const total = blk: {
-    var s: i32 = 0;
-    for (1..5) |k| s += @intCast(k);
-    break :blk s;
-};
-```
-
-`switch`（必须穷举；枚举漏分支会编译报错）：
-
-```zig
-const name = switch (x) {
+// switch（必须穷举）+ labeled switch（continue 必须带操作数）
+const kind = switch (x) {
     0 => "zero",
     1, 2, 3 => "small",
     4...9 => "mid",
     else => "big",
 };
-
-// 分支多语句：用带标签的块给值
-const val = switch (x) {
-    2 => blk: {
-        const t = x * 10;
-        break :blk t + 1;
-    },
-    else => 0,
-};
-
-// tagged union：捕获载荷；|*r| 可原地修改
-switch (shape) {
-    .circle => |r| std.debug.print("r={d}\n", .{r}),
-    .rect => |r| std.debug.print("{d}x{d}\n", .{ r.w, r.h }),
-    .none => {},
-}
-
-// 0.17 的 labeled switch：continue 必须带操作数（相当于用新值重新 switch）
 sw: switch (state) {
     0 => continue :sw 1,
-    1 => std.debug.print("state 1\n", .{}),
+    1 => {},
     else => {},
 }
-```
 
-`defer` / `errdefer`：
-
-```zig
+// defer (LIFO) / errdefer（仅出错返回时执行）
 fn work(gpa: std.mem.Allocator, fail: bool) !void {
-    defer std.debug.print("defer 1\n", .{});   // 作用域退出时执行，后进先出
-    defer std.debug.print("defer 2\n", .{});
-    errdefer std.debug.print("only on error\n", .{}); // 0.17 不支持 errdefer |err|
-
     const buf = try gpa.alloc(u8, 16);
-    defer gpa.free(buf);                       // 无论成功失败都释放
-
-    if (fail) return error.Boom;               // 触发 errdefer，再触发 defer
+    defer gpa.free(buf);
+    errdefer std.debug.print("failed\n", .{});
+    if (fail) return error.Boom;
 }
+// 获取错误名：外层调用 + catch |err|
+work(gpa, true) catch |err| std.debug.print("{t}\n", .{err});
 ```
-
-`unreachable` 表示“不可能到达”，运行时到达会 panic；`@panic("msg")` 直接崩溃；`std.debug.assert(cond)` 断言。`noreturn` 类型的函数不会返回（如 `@panic`、`std.process.exit`）。
 
 ---
 
-# [5. 函数]($heading.id("s6"))
+# [5. 函数与 C ABI]($heading.id("s5"))
 
 ```zig
-fn add(a: i32, b: i32) i32 {
-    return a + b;
-}
+fn add(a: i32, b: i32) i32 { return a + b; }
+fn max(comptime T: type, a: T, b: T) T { return if (a > b) a else b; }
+fn printLen(x: anytype) void { std.debug.print("{d}\n", .{x.len}); }
 
-// 无重载、无默认参数；泛型用 comptime 参数或 anytype
-fn max(comptime T: type, a: T, b: T) T {
-    return if (a > b) a else b;
-}
-
-fn printLen(x: anytype) void {
-    std.debug.print("{d}\n", .{x.len});
-}
-
-// 多返回值：返回 tuple / 匿名 struct，调用处解构
-fn divmod(a: u32, b: u32) struct { u32, u32 } {
-    return .{ a / b, a % b };
-}
+// 多返回值（匿名 struct / tuple）
+fn divmod(a: u32, b: u32) struct { u32, u32 } { return .{ a / b, a % b }; }
 const q, const r = divmod(7, 2);
 
 // 函数指针
 const Fn = *const fn (i32, i32) i32;
-const f: Fn = &add;
-_ = f(1, 2);
-```
+const fp: Fn = &add;
 
-- 参数按值传递，结构体较大时传 `*T` 或 `*const T`。
-- 修改接收者需要 `self: *Self`，只读用 `self: Self` 或 `self: *const Self`。
-- `inline fn` 强制内联（谨慎用）；`callconv(.c)` 用于 C ABI（`extern fn` / `export fn` 自动是 C ABI）。
-- Zig 没有用户自定义可变参数；用切片或 `anytype`。`extern fn printf(fmt: [*:0]const u8, ...) c_int;` 这类 C 可变参数可以声明。
-
-```zig
+// C ABI
 extern fn abs(x: c_int) c_int;
-
-export fn zig_add(a: c_int, b: c_int) c_int {
-    return a + b;
-}
-
-fn cCallback() callconv(.c) void {}
+export fn zig_add(a: c_int, b: c_int) c_int { return a + b; }
+fn cb() callconv(.c) void {}
 ```
 
 ---
 
-# [6. 错误与 Optional]($heading.id("s7"))
+# [6. 错误与 Optional]($heading.id("s6"))
 
 ```zig
-const MyError = error{ NotFound, Denied }; // 错误集就是一组全局唯一的值
-
-fn find(x: i32) MyError!i32 {              // 错误联合：MyError!i32
+const MyErr = error{ NotFound, Denied };
+fn find(x: i32) MyErr!i32 {
     if (x < 0) return error.Denied;
     if (x == 0) return error.NotFound;
     return x;
 }
 
-fn mayFail(x: i32) !i32 {               // 省略错误集：自动推断
-    if (x < 0) return error.Boom;
-    return x;
-}
-
-const v = try find(1);                     // 出错就向上返回
-const v2 = find(0) catch 99;               // 出错用默认值
-_ = find(-1) catch |err| switch (err) {
-    error.NotFound => std.debug.print("404\n", .{}),
-    error.Denied => std.debug.print("403\n", .{}),
+const v1 = try find(1);                // 向上传递错误
+const v2 = find(0) catch 99;           // 默认值
+const v3 = find(0) catch |err| switch (err) {
+    error.NotFound => 0,
+    error.Denied => unreachable,
 };
+// 格式化：{t} 打印错误名，{!} 打印 error union
+std.debug.print("{t} {s} {!}\n", .{ error.NotFound, @errorName(error.NotFound), find(0) });
 
-if (find(0)) |val| {
-    std.debug.print("val={d}\n", .{val});
-} else |err| {
-    std.debug.print("err={t} name={s}\n", .{ err, @errorName(err) });
-}
+// Optional（?*T 零开销）
+var opt: ?i32 = null;
+const a = opt orelse 0;
+const b = opt.?;                       // null 时 panic
+if (opt) |v| _ = v;
+std.debug.print("{?d}\n", .{opt});
 ```
-
-- 错误值可以比较：`if (err == error.NotFound)`；错误集可合并取交集/并集。
-- `catch unreachable` 表示“不可能出错”；`catch |err| return err` 等价于 `try`。
-- 0.17 移除了 `errdefer |err|`；需要错误值就在 `catch |err| { 清理; return err; }` 里处理。
-- `{t}` 打印错误名（旧 `{s}` 不行）；`@errorName(err)` 得到 `[]const u8`。
-- 只有返回错误联合的函数里才能用 `try` / `errdefer`。
-
-Optional：
-
-```zig
-var maybe: ?i32 = null;
-maybe = 7;
-
-const v = maybe.?;          // 解包，null 时安全模式 panic
-const w = maybe orelse 0;   // 提供默认值
-if (maybe) |val| { std.debug.print("{d}\n", .{val}); } // 捕获
-while (iter.next()) |item| { _ = item; }
-
-const opt_str: ?[]const u8 = "hi";
-std.debug.print("{?s}\n", .{opt_str}); // 可选值格式化：{?} 或 {?s}
-```
-
-`?*T` 有 null 指针优化：`@sizeOf(?*u8) == @sizeOf(*u8)`。
 
 ---
 
-# [7. 复合类型]($heading.id("s8"))
-
-## [7.1 数组、切片、指针、字符串]($heading.id("s9"))
+# [7. 复合类型（数组、切片、指针、struct、enum、union）]($heading.id("s7"))
 
 ```zig
-var arr = [_]i32{ 1, 2, 3 };        // [3]i32，长度是类型的一部分
-const slice: []i32 = arr[1..3];     // 切片 = 指针 + 长度
-const p: *i32 = &arr[1];            // 单项指针
-p.* = 20;                           // 解引用
-const many: [*]i32 = &arr;          // 多项指针，支持 many[2]
-_ = many[0];
+// 数组、切片、哨兵字符串
+var arr = [_]i32{ 1, 2, 3 };
+const zeros: [8]u8 = @splat(0);        // 数组重复初始化
+var start: usize = 1; _ = &start;
+const sub = arr[start..][0..2];        // 类型为 *[2]i32（防 a+b 溢出）
+const s: []const u8 = "hello";         // 字面量是 *const [5:0]u8，不可赋给 []u8
+const z: [:0]const u8 = "hi";          // z[2] == 0
+const cs: [*:0]const u8 = "c";         // C 字符串，转切片用 std.mem.span(cs)
+const joined = "a" ++ "b";             // 编译期拼接
 
-const s: []const u8 = "hello";      // 字符串字面量是 *const [5:0]u8，可转切片
-const cstr: [*:0]const u8 = "hi";   // 0 结尾指针（C 字符串）
-const span: []const u8 = std.mem.span(cstr);
-
-const joined = "a" ++ "b";          // 数组拼接（编译期）
-
-const multi =
-    \\line 1
-    \\line 2
-;
-```
-
-- 切片语法：`a[1..]`、`a[..2]`、`a[1..3]`；越界检查在 Debug/ReleaseSafe 生效。
-- 哨兵类型：`[:0]const u8`（0 结尾切片）、`[*:0]u8`、`[*:0]const u8`。
-- 指针转换：`@ptrCast`、`@alignCast`、`@constCast`、`@intFromPtr`、`@ptrFromInt`。
-- 指针种类：`*T`（单元素）、`*const T`、`[*]T`（多元素，无长度）、`[*:0]T`、`[]T`（切片）、`*[N]T`（数组指针）。
-- 指向数组的指针常用于按引用传数组：`fn sum(a: *const [4]i32) i32`。
-
-## [7.2 struct / tuple]($heading.id("s10"))
-
-```zig
+// struct / tuple / 命名空间
 const Point = struct {
-    x: i32 = 0, // 默认值
+    x: i32 = 0,
     y: i32 = 0,
-
-    pub fn dist2(self: Point) i32 {
-        return self.x * self.x + self.y * self.y;
-    }
-
-    pub fn moveBy(self: *Point, dx: i32) void {
-        self.x += dx;
-    }
+    const Self = @This();
+    pub fn move(self: *Self, dx: i32) void { self.x += dx; }
 };
+const t = .{ 10, "hi" };
+const n, const str = t;
 
-var p: Point = .{ .x = 3, .y = 4 }; // 匿名结构体字面量，类型由左值推断
-p.moveBy(1);
-std.debug.print("{}\n", .{p});      // 默认格式：.{ .x = 4, .y = 4 }
+// enum
+const Color = enum(u8) { red = 1, green, blue };
+const c: Color = .green;
+const raw: u8 = @backingInt(c);
+const c2: Color = @fromBackingInt(3);
 
-// 类型内部可以放常量/函数，相当于命名空间
-const ns = struct {
-    pub const answer = 42;
-    pub fn id(x: i32) i32 { return x; }
-};
-_ = ns.answer;
-
-// tuple：匿名字段 0,1,2... 的匿名 struct
-const t = .{ 10, "hi", true };
-const n, const s, const flag = t;
-std.debug.print("{d} {s} {}\n", .{ n, s, flag });
-```
-
-没有类继承；用组合 + 方法。`const Self = @This();` 可在类型内部引用自身。
-
-## [7.3 enum / union]($heading.id("s11"))
-
-```zig
-const Color = enum(u8) {
-    red = 1,
-    green,
-    blue,
-
-    pub fn isWarm(c: Color) bool {
-        return c == .red;
-    }
-};
-
-const c: Color = .green;               // 枚举字面量：.tag
-const tag: []const u8 = @tagName(c);   // "green"
-const n: u8 = @backingInt(c);          // 0.17 推荐；@intFromEnum 仍可用但 deprecated
-const c2: Color = @fromBackingInt(3);  // 0.17 推荐；@enumFromInt 已 deprecated
-
-switch (c) {                            // 穷举，不加 else；漏分支编译错误
-    .red => {},
-    .green => {},
-    .blue => {},
-}
-
-const Shape = union(enum) {             // tagged union
+// tagged union（切换非活跃字段需整体赋值，或 switch 捕获指针修改）
+const Shape = union(enum) {
     circle: f64,
     rect: struct { w: f64, h: f64 },
     none,
 };
-
 var sh: Shape = .{ .circle = 2.0 };
 switch (sh) {
-    .circle => |*r| r.* *= 2,           // 捕获指针，可修改
-    .rect => |r| std.debug.print("{d}x{d}\n", .{ r.w, r.h }),
+    .circle => |*r| r.* *= 2,
+    .rect => |r| _ = r.w * r.h,
     .none => {},
 }
+
+// 内存布局
+const Flags = packed struct(u16) { a: u4, b: u4, c: u8 };
+const packed_u16: u16 = @bitCast(Flags{ .a = 1, .b = 2, .c = 3 });
+const PointC = extern struct { x: c_int, y: c_int };
+const ptr_u64: *align(1) const u64 = @ptrCast(&PointC{ .x = 1, .y = 2 });
 ```
-
-- 非穷举枚举：`const E = enum(u8) { a, b, _ };`，可以接到未知 tag。
-- 无 tag 的 `union { ... }` 是裸 union，不安全，除非必要否则用 `union(enum)`。
-- 枚举/union 都可用 `@typeInfo` 反射（见第 12 节）。
-
-## [7.4 内存布局：packed / extern]($heading.id("s12"))
-
-```zig
-const Flags = packed struct(u16) { // 显式指定 backing integer，可做位域
-    a: u4,
-    b: u4,
-    c: u8,
-};
-
-const PointC = extern struct {     // C ABI 布局，和 C struct 对齐
-    x: c_int,
-    y: c_int,
-};
-```
-
-`@bitCast` 可以在 packed struct 与整数之间转换（结果类型必须已知：`@as(u16, @bitCast(flags))`）。
 
 ---
 
-# [8. 内存分配与容器]($heading.id("s13"))
+# [8. 分配器与容器]($heading.id("s8"))
 
-## [8.1 分配器]($heading.id("s14"))
-
-```zig
-const gpa = init.gpa;                    // 推荐默认分配器
-
-const buf = try gpa.alloc(u8, 64);       // []u8
-defer gpa.free(buf);
-
-const owned = try gpa.dupe(u8, "hello"); // 复制
-defer gpa.free(owned);
-
-const z = try gpa.dupeSentinel(u8, "hi", 0); // [:0]u8
-defer gpa.free(z);
-
-const node = try gpa.create(i32);         // *i32
-defer gpa.destroy(node);
-node.* = 1;
-
-// 分配并格式化（等价 std.fmt.allocPrint）
-const msg = try gpa.print("x={d}", .{42});
-defer gpa.free(msg);
-```
-
-其他常见分配器：`std.heap.page_allocator`、`std.heap.smp_allocator`、`std.heap.SafeAllocator`、`std.heap.BufferFirstAllocator`、测试里的 `std.testing.allocator`。
-（`std.heap.DebugAllocator` 已被 `SafeAllocator` 取代并 deprecated。）
+| 场景 | 选型 |
+| --- | --- |
+| 写库 | 参数接收 `std.mem.Allocator` |
+| 单测 / 测 OOM | `std.testing.allocator` / `std.testing.FailingAllocator` |
+| 上限已知 | `std.heap.FixedBufferAllocator`（栈数组，零堆分配） |
+| 栈优先不够走堆 | `std.heap.BufferFirstAllocator` |
+| CLI / 帧级批量释放 | `init.arena.allocator()` 或 `std.heap.ArenaAllocator` |
+| Debug 通用 | `init.gpa` 或 `std.heap.SafeAllocator` |
+| ReleaseFast / libc | `std.heap.smp_allocator` / `std.heap.c_allocator` |
 
 ```zig
-// 栈缓冲区优先，不够再走堆（小缓冲优化）
-var stack_buf: [256]u8 = undefined;
-var bfa: std.heap.BufferFirstAllocator = .init(&stack_buf, std.heap.page_allocator);
-const a = bfa.allocator();
-const mem = try a.alloc(u8, 16);
-defer a.free(mem);
-```
+// 1) 基础分配与格式化
+const buf = try gpa.alloc(u8, 64);         defer gpa.free(buf);
+const dup = try gpa.dupe(u8, "hi");        defer gpa.free(dup);
+const obj = try gpa.create(i32);           defer gpa.destroy(obj);
+const msg = try gpa.print("x={d}", .{42}); defer gpa.free(msg);
 
-## [8.2 ArrayList（0.17 是无管理版）]($heading.id("s15"))
+// 2) BufferFirstAllocator
+var sbuf: [256]u8 = undefined;
+var bfa: std.heap.BufferFirstAllocator = .init(&sbuf, gpa);
+const mem = try bfa.allocator().alloc(u8, 16);
+defer bfa.allocator().free(mem);
 
-```zig
+// 3) ArrayList（方法显式传分配器）
 var list: std.ArrayList(i32) = .empty;
 defer list.deinit(gpa);
-
 try list.append(gpa, 1);
-try list.appendSlice(gpa, &.{ 2, 3, 4 });
-const last: ?i32 = list.pop();
-_ = last;
-_ = list.orderedRemove(0);       // 保持顺序删除；swapRemove 是 O(1)
-list.items[0] = 99;              // items 是 []i32
-std.debug.print("{any} len={d}\n", .{ list.items, list.items.len });
+try list.appendSlice(gpa, &.{ 2, 3 });
+const last: ?i32 = list.last();
+_ = list.pop();
+const owned = try list.toOwnedSlice(gpa); defer gpa.free(owned);
 
-const owned = try list.toOwnedSlice(gpa); // 交出所有权，之后 list 为空
-defer gpa.free(owned);
-
-// 往 list 里追加格式化文本
-var sb: std.ArrayList(u8) = .empty;
-defer sb.deinit(gpa);
-try sb.print(gpa, "x={d}, y={s}", .{ 42, "ok" });
-
-// 不分配内存：栈上缓冲
-var backing: [8]i32 = undefined;
-var fixed = std.ArrayList(i32).initBuffer(&backing);
-try fixed.appendBounded(10);
-try fixed.appendBounded(20);
-
-// 预分配容量
-var cap_list = try std.ArrayList(i32).initCapacity(gpa, 4);
-defer cap_list.deinit(gpa);
-```
-
-## [8.3 HashMap]($heading.id("s16"))
-
-```zig
-// 托管版：init 时传入 allocator，之后方法不传（0.17 仍然如此）
+// 4) HashMap（托管版 init 传 gpa；字符串 key 不拷贝）
 var map = std.StringHashMap(i32).init(gpa);
 defer map.deinit();
-
-try map.put("one", 1);
-const gop = try map.getOrPut("two");
+try map.put("a", 1);
+const gop = try map.getOrPut("b");
 if (!gop.found_existing) gop.value_ptr.* = 2;
-
-if (map.get("one")) |v| std.debug.print("one={d}\n", .{v});
-_ = map.remove("one");
-
 var it = map.iterator();
-while (it.next()) |e| {
-    std.debug.print("{s}={d}\n", .{ e.key_ptr.*, e.value_ptr.* });
-}
+while (it.next()) |e| std.debug.print("{s}={d}\n", .{ e.key_ptr.*, e.value_ptr.* });
 
-// 整数 key 用 AutoHashMap；字符串 key 必须用 StringHashMap
-// （AutoHashMap 不能 hash []const u8，会编译报错）
-var imap = std.AutoHashMap(i32, []const u8).init(gpa);
-defer imap.deinit();
-try imap.put(1, "one");
-
-// 无管理版：allocator 传给每个方法
-var umap: std.StringHashMapUnmanaged(i32) = .empty;
-defer umap.deinit(gpa);
-try umap.put(gpa, "k", 9);
-```
-
-- `StringHashMap` 不复制 key：key 是字面量/静态内存最省事；动态 key 要自己管理生命周期。
-- `std.AutoHashMapUnmanaged(K, V)` / `std.StringHashMapUnmanaged(V)` 对应无管理版。
-
-## [8.4 动态拼字符串：Writer.Allocating]($heading.id("s17"))
-
-```zig
-var aw: std.Io.Writer.Allocating = .init(gpa);
+// 5) 动态拼字符串：Writer.Allocating
+var aw: Io.Writer.Allocating = .init(gpa);
 defer aw.deinit();
-
-try aw.writer.print("n={d}, s={s}", .{ 1, "x" });
-try aw.writer.writeAll("!");
-std.debug.print("{s}\n", .{aw.written()}); // n=1, s=x!
+try aw.writer.print("n={d}", .{1});
+const out_str = aw.written();
 ```
 
 ---
 
-# [9. 字符串与格式化]($heading.id("s18"))
-
-## [9.1 常用切片操作（`std.mem`）]($heading.id("s19"))
+# [9. 字符串与格式化]($heading.id("s9"))
 
 ```zig
-const s = "  hello, zig world  ";
-const t = std.mem.trim(u8, s, " ");
+// std.mem
+const t = std.mem.trim(u8, "  zig  ", " ");
+_ = std.mem.eql(u8, t, "zig");
+_ = std.mem.find(u8, t, "ig");                     // ?usize
+var tok = std.mem.tokenizeScalar(u8, "a  b", ' '); // 跳过空段；保留空段用 splitScalar
+while (tok.next()) |p| _ = p;
+const j = try std.mem.join(gpa, "-", &.{ "a", "b" }); defer gpa.free(j);
 
-_ = std.mem.eql(u8, t, "hello, zig world");
-_ = std.mem.startsWith(u8, t, "hello");
-_ = std.mem.endsWith(u8, t, "world");
-_ = std.mem.find(u8, t, "zig");         // ?usize（旧名 indexOf 仍可用）
-_ = std.mem.findScalar(u8, t, ',');     // ?usize
+// 解析与格式化到固定缓冲
+const num = try std.fmt.parseInt(i32, "123", 10);
+var fbuf: [64]u8 = undefined;
+const fs = try std.fmt.bufPrint(&fbuf, "{d:0>4} {d:.2} {x} {b}", .{ 7, 3.14159, 255, 5 });
 
-// 按分隔符切分
-var it = std.mem.splitScalar(u8, "a,b,,c", ',');   // 保留空段
-while (it.next()) |part| std.debug.print("[{s}]", .{part});
-
-var tok = std.mem.tokenizeScalar(u8, "a  b c", ' '); // 跳过空段
-while (tok.next()) |part| std.debug.print("<{s}>", .{part});
-
-// 拼接
-const j = try std.mem.join(gpa, "-", &.{ "a", "b", "c" });
-defer gpa.free(j);
-const c = try std.mem.concat(gpa, u8, &.{ "foo", "bar" });
-defer gpa.free(c);
-
-// ASCII 工具
-_ = std.ascii.toUpper('a');     // 65
-_ = std.ascii.isDigit('7');     // true
-```
-
-## [9.2 数字解析与格式化]($heading.id("s20"))
-
-```zig
-const n = try std.fmt.parseInt(i32, "123", 10);
-const n16 = try std.fmt.parseInt(u8, "ff", 16);
-const pi_val = try std.fmt.parseFloat(f64, "3.14");
-
-// 格式化到堆内存（两种写法等价）
-const f1 = try std.fmt.allocPrint(gpa, "id={d:0>4} name={s}", .{ 7, "bob" });
-defer gpa.free(f1);
-const f2 = try gpa.print("id={d:0>4} name={s}", .{ 7, "bob" });
-defer gpa.free(f2);
-
-// 格式化到固定缓冲区（放不下返回 error.NoSpaceLeft）
-var buf: [64]u8 = undefined;
-const f3 = try std.fmt.bufPrint(&buf, "{d} / {d:.2} / {x} / {b}", .{ 42, 3.14159, 255, 5 });
-
-std.debug.print("{d} {d} {d} {s} {s} {s}\n", .{ n, n16, pi_val, f1, f2, f3 });
-```
-
-格式串语法：`{[参数][说明符]:[填充][对齐][宽度].[精度]}`
-
-| 说明符 | 含义 |
-| --- | --- |
-| `{}` | 默认格式（整数/浮点/结构体等；**slice/array 不允许**） |
-| `{d}` | 十进制整数/浮点；`{d:.2}` 保留两位小数 |
-| `{s}` | 字符串 / `u8` 切片（`[]const u8`） |
-| `{t}` | enum 标签、error 名、tagged union 标签 |
-| `{x}` / `{X}` | 十六进制 |
-| `{o}` / `{b}` | 八进制 / 二进制 |
-| `{c}` / `{u}` | ASCII 字符 / Unicode 码点 |
-| `{e}` | 科学计数法浮点 |
-| `{?}` / `{?d}` | optional，null 打印 `null`，否则按内部格式 |
-| `{!}` | error union，成功打印值，失败打印 `error.X` |
-| `{*}` | 指针地址 |
-| `{any}` | 任意类型的默认格式（`[]u8` 会打印成字节数组） |
-| `{f}` | 调用类型的 `format` 方法（自定义格式化） |
-| `{B}` / `{Bi}` | 字节大小（十进制 SI / 二进制 IEC） |
-| `{q}` | 双引号转义字符串 |
-
-宽度/对齐/精度：`{d:>5}` 右对齐、`{s:<6}` 左对齐、`{d:0>4}` 补零、`{d:.3}` 三位小数、`{x:0>8}` 8 位十六进制。
-
-示例：
-
-```zig
-const maybe: ?i32 = null;
-const err_val: anyerror!i32 = error.Boom;
-std.debug.print("s={s} d={d} x={x} b={b} c={c} u={u}\n", .{ "str", -42, 255, 5, 'A', '中' });
-std.debug.print("f={d} e={e} ?={?} ?d={?d} !={!} any={any}\n", .{
-    3.14, 31415.9, maybe, @as(?i32, 5), err_val, [_]i32{ 1, 2 },
-});
-std.debug.print("align=[{d:>5}] [{s:<6}] [{d:0>4}] [{x:0>4}] [{d:.3}]\n", .{ 42, "hi", 7, 255, 3.14159 });
-```
-
-自定义格式化（0.17 的函数签名）：
-
-```zig
-const Point = struct {
-    x: i32,
-    y: i32,
-
-    pub fn format(self: Point, w: *std.Io.Writer) std.Io.Writer.Error!void {
-        try w.print("({d}, {d})", .{ self.x, self.y });
+// 自定义格式化（用 {f} 调用）
+const Vec2 = struct {
+    x: i32, y: i32,
+    pub fn format(self: Vec2, w: *Io.Writer) Io.Writer.Error!void {
+        try w.print("({d},{d})", .{ self.x, self.y });
     }
 };
-
-std.debug.print("{f}\n", .{Point{ .x = 1, .y = 2 }}); // (1, 2)
+std.debug.print("{f}\n", .{Vec2{ .x = 1, .y = 2 }});
 ```
+
+常用说明符：`{}` 默认（**禁用于 slice/array**）| `{d}` 十进制 | `{s}` 字符串 | `{t}` enum/error/union 标签 | `{x}`/`{o}`/`{b}` 进制 | `{c}`/`{u}` 字符/码点 | `{?}` optional | `{!}` error union | `{*}` 指针 | `{any}` 任意 | `{f}` 自定义 | `{q}`/`{qf}` 转义引号 | `{B}`/`{Bi}` 字节大小。
 
 ---
 
-# [10. 文件、stdin、参数与环境变量]($heading.id("s21"))
+# [10. 文件与 stdin（`std.Io`）]($heading.id("s10"))
 
 ```zig
-const io = init.io;
-const gpa = init.gpa;
-const cwd = std.Io.Dir.cwd();
+const cwd = Io.Dir.cwd();
 
-// 写整个文件
-try cwd.writeFile(io, .{ .sub_path = "a.txt", .data = "hello\n" });
-
-// 读文件：读到已有缓冲区
-var rbuf: [1024]u8 = undefined;
-const data = try cwd.readFile(io, "a.txt", &rbuf);
-_ = data;
-
-// 读整个文件到堆内存（必须给上限）
+// 整文件读写
+try cwd.writeFile(io, .{ .sub_path = "a.txt", .data = "hi\n" });
 const all = try cwd.readFileAlloc(io, "a.txt", gpa, .limited(1 << 20));
 defer gpa.free(all);
 
-// 流式写：createFile + File.Writer + flush
+// 流式写
 {
     var f = try cwd.createFile(io, "b.txt", .{});
     defer f.close(io);
-
     var wbuf: [256]u8 = undefined;
     var fw = f.writer(io, &wbuf);
     try fw.interface.print("line {d}\n", .{1});
-    try fw.interface.writeAll("line 2\n");
     try fw.interface.flush();
 }
 
-// 按行读：openFile + File.Reader + takeDelimiter
+// 按行读（takeDelimiter EOF 返回 null；Exclusive 返回 error.EndOfStream）
 {
     var f = try cwd.openFile(io, "b.txt", .{});
     defer f.close(io);
-
-    var buf: [256]u8 = undefined;
-    var fr = f.reader(io, &buf);
+    var rbuf: [256]u8 = undefined;
+    var fr = f.reader(io, &rbuf);
     while (try fr.interface.takeDelimiter('\n')) |line| {
-        std.debug.print("line: {s}\n", .{line});
+        std.debug.print("{s}\n", .{line});
     }
 }
 
-// 目录 / 路径
-try cwd.createDirPath(io, "out/sub");
-defer cwd.deleteTree(io, "out") catch {};
-try cwd.deleteFile(io, "a.txt");
-
-const p = try std.Io.Dir.path.join(gpa, &.{ "out", "x.txt" });
-defer gpa.free(p);
-```
-
-stdin：
-
-```zig
-var buf: [1024]u8 = undefined;
-var stdin = std.Io.File.stdin().readerStreaming(io, &buf);
-
-// 按行读，到 EOF takeDelimiter 返回 null
-while (try stdin.interface.takeDelimiter('\n')) |line| {
-    std.debug.print("got: {s}\n", .{line});
-}
-
-// 或者一次把 stdin 读完
-const input = try stdin.interface.allocRemaining(gpa, .limited(1 << 20));
-defer gpa.free(input);
-```
-
-- `takeDelimiter('\n')` 返回 `!?[]u8`，EOF 返回 `null`，适合 `while`。
-- `takeDelimiterExclusive('\n')` 返回 `![]u8`，EOF 是 `error.EndOfStream`。
-- `takeDelimiterInclusive` 会把分隔符也包含进结果。
-- 读失败时底层错误在 `fr.err`，接口层只返回 `error.ReadFailed`。
-
-命令行参数和环境变量：
-
-```zig
-const args = try init.minimal.args.toSlice(init.arena.allocator());
-// args: []const [:0]const u8；args[0] 是可执行文件路径
-for (args) |arg| std.debug.print("arg: {s}\n", .{arg});
-
-if (init.environ_map.get("HOME")) |home| {
-    std.debug.print("HOME={s}\n", .{home});
-}
+// stdin
+var sbuf: [1024]u8 = undefined;
+var stdin = Io.File.stdin().readerStreaming(io, &sbuf);
+while (try stdin.interface.takeDelimiter('\n')) |line| _ = line;
 ```
 
 ---
 
-# [11. JSON 与测试]($heading.id("s22"))
-
-## [11.1 JSON]($heading.id("s23"))
+# [11. JSON 与测试]($heading.id("s11"))
 
 ```zig
-const User = struct {
-    name: []const u8,
-    age: u32,
-};
+const User = struct { name: []const u8, age: u32 };
 
-// 解析成已有类型
-const parsed = try std.json.parseFromSlice(User, gpa,
-    \\{"name":"bob","age":20}
-, .{});
+// 反序列化
+const parsed = try std.json.parseFromSlice(User, gpa, "{\"name\":\"bob\",\"age\":20}", .{});
 defer parsed.deinit();
-std.debug.print("{s} {d}\n", .{ parsed.value.name, parsed.value.age });
-
-// 动态 JSON（std.json.Value）
-const dyn = try std.json.parseFromSlice(std.json.Value, gpa,
-    \\{"name":"alice","age":30,"ok":true}
-, .{});
-defer dyn.deinit();
-const obj = dyn.value.object;
-if (obj.get("name")) |name| std.debug.print("{s}\n", .{name.string});
-_ = obj.get("ok").?.bool;
+// 动态 JSON：std.json.parseFromSlice(std.json.Value, ...) -> parsed.value.object.get("k")
 
 // 序列化
-const out = try std.json.Stringify.valueAlloc(gpa, User{ .name = "tom", .age = 18 }, .{});
-defer gpa.free(out);
-std.debug.print("{s}\n", .{out}); // {"name":"tom","age":18}
+const json = try std.json.Stringify.valueAlloc(gpa, User{ .name = "tom", .age = 18 }, .{});
+defer gpa.free(json);
 ```
-
-- `parseFromSliceLeaky` 不返回 `Parsed`，不提供 `deinit`（配合 arena 用很方便）。
-- 解析失败返回错误（`error.UnexpectedToken` 等），用 `catch |err|` 处理。
-
-## [11.2 测试]($heading.id("s24"))
 
 ```zig
-const std = @import("std");
 const testing = std.testing;
 
-fn add(a: i32, b: i32) i32 {
-    return a + b;
-}
+test "basic + leak + io" {
+    try testing.expectEqual(@as(i32, 4), 2 + 2);
+    try testing.expectEqualStrings("hi", "hi");
+    try testing.expectError(error.Nope, error.Nope);
 
-fn bad() !void {
-    return error.Nope;
-}
-
-test "add works" {
-    try testing.expect(add(2, 2) == 4);
-    try testing.expectEqual(@as(i32, 4), add(2, 2));
-}
-
-test "slices and strings" {
-    try testing.expectEqualStrings("hello", "hello");
-    try testing.expectEqualSlices(i32, &.{ 1, 2 }, &.{ 1, 2 });
-}
-
-test "errors" {
-    try testing.expectError(error.Nope, bad());
-}
-
-test "分配器泄漏检查" {
     var list: std.ArrayList(u8) = .empty;
-    defer list.deinit(testing.allocator);
+    defer list.deinit(testing.allocator); // 泄漏会报错
     try list.append(testing.allocator, 'a');
-    try testing.expectEqual(1, list.items.len);
-}
 
-test "测试里的 I/O" {
-    const io = testing.io; // 测试里拿 Io 用这个
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-
-    try tmp.dir.writeFile(io, .{ .sub_path = "a.txt", .data = "hi" });
-    var buf: [16]u8 = undefined;
-    const data = try tmp.dir.readFile(io, "a.txt", &buf);
-    try testing.expectEqualStrings("hi", data);
-}
-
-test "skip" {
-    if (true) return error.SkipZigTest;
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "a", .data = "ok" });
 }
 ```
-
-- `zig test file.zig`；`--test-filter "add"` 只跑名字含 `add` 的测试。
-- `testing.allocator` 在测试结束会检查泄漏；`testing.io` 是测试专用 `std.Io`。
-- 被 `@import` 的文件里没被引用的声明不会分析；可用 `test { std.testing.refAllDecls(@This()); }` 强制引用全部声明。
-- 测试里的 `std.debug.print` 也会输出到 stderr。
 
 ---
 
-# [12. comptime、泛型与反射]($heading.id("s25"))
+# [12. `comptime`、泛型与反射]($heading.id("s12"))
 
 ```zig
-// 编译期代码块：顶层 const 初始化本来就是 comptime，不用再写 comptime 关键字
-const VERSION = blk: {
-    var v: u32 = 1;
-    v = v * 100 + 17;
-    break :blk v;
-};
-
-// 编译期断言
-comptime {
-    if (@sizeOf(usize) < 4) @compileError("need 64-bit");
-}
-
-// 泛型类型：comptime 参数返回 type
+// 泛型
 fn Stack(comptime T: type) type {
     return struct {
         items: std.ArrayList(T) = .empty,
         const Self = @This();
-
-        pub fn push(self: *Self, gpa: std.mem.Allocator, value: T) !void {
-            try self.items.append(gpa, value);
-        }
-        pub fn pop(self: *Self) ?T {
-            return self.items.pop();
-        }
-        pub fn deinit(self: *Self, gpa: std.mem.Allocator) void {
-            self.items.deinit(gpa);
-        }
+        pub fn push(self: *Self, gpa: std.mem.Allocator, v: T) !void { try self.items.append(gpa, v); }
+        pub fn deinit(self: *Self, gpa: std.mem.Allocator) void { self.items.deinit(gpa); }
     };
 }
 
-var st = Stack(i32){};
-defer st.deinit(gpa);
-try st.push(gpa, 10);
-_ = st.pop();
-
-// 编译期条件
-const builtin = @import("builtin");
-if (comptime builtin.target.cpu.arch == .x86_64) {
-    // ...
-}
-std.debug.print("{s} {t} {}\n", .{
-    builtin.zig_version_string,
-    builtin.optimize,          // .debug/.safe/.fast/.small
-    builtin.is_test,
-});
-```
-
-0.17 的 `@typeInfo` 是 SoA 风格（**没有 `.fields` 数组了**）：
-
-```zig
-const Person = struct {
-    name: []const u8,
-    age: u32,
-};
-
+// @typeInfo 为 SoA 风格
 fn dump(value: anytype) void {
-    const T = @TypeOf(value);
-    const info = @typeInfo(T).@"struct"; // 0.17: field_names / field_types / field_attrs
+    const info = @typeInfo(@TypeOf(value)).@"struct";
     inline for (info.field_names, 0..) |name, i| {
         _ = info.field_types[i];
-        std.debug.print("{s} = {any}\n", .{ name, @field(value, name) });
+        std.debug.print("{s}={any}\n", .{ name, @field(value, name) });
     }
 }
 
-fn getField(value: anytype, comptime name: []const u8) @TypeOf(@field(value, name)) {
-    return @field(value, name);
-}
-```
-
-`@typeInfo(T)` 常用 tag（0.17 写法）：
-
-| tag | 常用字段 |
-| --- | --- |
-| `.int` | `bits`、`signedness` |
-| `.float` | `bits` |
-| `.pointer` | `size`（`.one/.many/.slice/.c`）、`child`、`attrs` |
-| `.array` | `len`、`child` |
-| `.@"struct"` | `field_names`、`field_types`、`field_attrs`、`is_tuple` |
-| `.@"enum"` | `tag_type`、`field_names`、`field_values` |
-| `.@"union"` | `tag_type`、`field_names`、`field_types` |
-| `.optional` / `.error_union` | `child` / `error_set`、`payload` |
-| `.@"fn"` | `param_types`、`return_type`、`is_generic` |
-
-常用内建函数速查：
-
-| 类别 | 内建 |
-| --- | --- |
-| 转换 | `@as` `@intCast` `@floatFromInt` `@intFromFloat` `@truncate` `@bitCast` `@ptrCast` `@alignCast` `@constCast` `@intFromBool` `@intFromPtr` `@ptrFromInt` `@enumFromInt`(deprecated) `@intFromEnum`(deprecated) `@backingInt` `@fromBackingInt` |
-| 信息 | `@sizeOf` `@alignOf` `@offsetOf` `@bitOffsetOf` `@typeName` `@tagName` `@errorName` `@TypeOf` `@typeInfo` `@field` `@hasField` `@hasDecl` `@call` |
-| 数学 | `@min` `@max` `@abs` `@sqrt` `@floor` `@ceil` `@trunc` `@round` `@mod` `@rem` `@divTrunc` `@divFloor` `@divCeil` `@clz` `@ctz` `@popCount` `@byteSwap` `@bitReverse` |
-| 内存 | `@memcpy` `@memset` `@memmove` |
-| 其他 | `@embedFile` `@compileError` `@compileLog` `@panic` `@trap` `@branchHint` `@Vector` `@splat` `@reduce` `@select` `@shuffle` |
-
-`@embedFile`：
-
-```zig
-const data = @embedFile("embed.txt"); // 编译期嵌入，类型 *const [N:0]u8
+// 常用编译期内建
+const raw_bytes = @embedFile("data.txt");
+const builtin = @import("builtin");
+if (comptime builtin.target.cpu.arch == .aarch64) {}
 ```
 
 ---
 
-# [13. C 互操作]($heading.id("s26"))
-
-**`@cImport` 在 0.17 已彻底移除**。三条路：
-
-## [13.1 直接声明（最轻量）]($heading.id("s27"))
+# [13. C 互操作]($heading.id("s13"))
 
 ```zig
-const std = @import("std");
-
-// 声明 C 函数（需要链接 libc：zig run main.zig -lc 或 build.zig 里 link_libc = true）
+// 方案 1：直接 extern / std.c（编译加 -lc 或 build.zig 里 link_libc = true）
 extern fn abs(x: c_int) c_int;
-
-// 与 C ABI 一致的结构体
-const Point = extern struct {
-    x: c_int,
-    y: c_int,
-};
-
-// 导出给 C 调用
-export fn zig_add(a: c_int, b: c_int) c_int {
-    return a + b;
-}
-
-pub fn main() void {
-    _ = std.c.printf("abs=%d add=%d\n", abs(-3), zig_add(1, 2));
-    const p: Point = .{ .x = 1, .y = -2 };
-    _ = p.x;
-
-    const mem = std.c.malloc(16) orelse return;
-    defer std.c.free(mem);
-}
+_ = std.c.printf("abs=%d\n", abs(-3));
+const mem = std.c.malloc(16) orelse return;
+defer std.c.free(mem);
 ```
 
-`std.c` 里已有大量 libc 声明（`printf`、`malloc`、`free` 等），简单场景不用自己写 `extern`。C 类型用 `c_int`、`c_char`、`c_uint`、`c_long` 等，`void*` 用 `?*anyopaque` / `*anyopaque`。
-
-构建：
-
 ```sh
-zig build-exe main.zig -lc
-```
-
-## [13.2 在 build.zig 里翻译 C 头文件（推荐）]($heading.id("s28"))
-
-0.17 推荐用 ZSF 官方外部包 `translate-c`（内置的 `b.addTranslateC` 仍可用但已 deprecated）：
-
-```sh
+# 方案 2（推荐）：引入外部包 translate-c
 zig fetch --save git+https://codeberg.org/ziglang/translate-c#zig-0.17.x
 ```
 
 ```zig
-const std = @import("std");
-const Translator = @import("translate_c").Translator;
-
-pub fn build(b: *std.Build) void {
-    const target = b.standardTargetOptions(.{});
-    const optimize = b.standardOptimizeOption(.{});
-
-    const dep = b.dependency("translate_c", .{});
-    const t: Translator = .init(dep, .{
-        .c_source_file = b.path("src/c.h"), // 里面写 #include <stdio.h> 等
-        .target = target,
-        .optimize = optimize,
-    });
-
-    const exe = b.addExecutable(.{
-        .name = "app",
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/main.zig"),
-            .target = target,
-            .optimize = optimize,
-            .link_libc = true,
-            .imports = &.{
-                .{ .name = "c", .module = t.mod },
-            },
-        }),
-    });
-    b.installArtifact(exe);
-
-    // 编译项目里的 .c 源文件 / 链接系统库
-    exe.root_module.addCSourceFile(.{
-        .file = b.path("src/helper.c"),
-        .flags = &.{"-std=c11"},
-    });
-    exe.root_module.linkSystemLibrary("m", .{});
-}
-```
-
-然后 Zig 代码里正常导入：
-
-```zig
-const c = @import("c");
-pub fn main() void {
-    _ = c.printf("hello from C: %d\n", @as(c_int, 42));
-}
-```
-
-只用内置（不引外部依赖）的旧写法也还能用：
-
-```zig
-// build.zig 内（0.17.1 仍存在，deprecated）
-const c_h = b.addTranslateC(.{
-    .root_source_file = b.path("src/c.h"),
+// build.zig 中使用 translate-c
+const dep = b.dependency("translate_c", .{});
+const t: @import("translate_c").Translator = .init(dep, .{
+    .c_source_file = b.path("src/c.h"),
     .target = target,
     .optimize = optimize,
 });
-c_h.addIncludePath(b.path("include"));
-// imports: .{ .name = "c", .module = c_h.createModule() }
+// exe.root_module.imports 里挂载：.{ .name = "c", .module = t.mod }
+// exe.root_module.addCSourceFile(.{ .file = b.path("src/helper.c"), .flags = &.{"-std=c11"} });
+// exe.root_module.linkSystemLibrary("m", .{});
 ```
-
-命令行查看翻译结果：`zig translate-c foo.h > foo.zig`（可加 `-I include -D FOO=1`）。
 
 ---
 
-# [14. 并发、原子、随机与时间]($heading.id("s29"))
+# [14. 并发、原子、随机与时间]($heading.id("s14"))
 
 ```zig
-const std = @import("std");
-const Io = std.Io;
-
 var counter = std.atomic.Value(u32).init(0);
 var mutex: Io.Mutex = .init;
 
-fn worker(io: Io, id: u32) void {
-    _ = counter.fetchAdd(1, .monotonic); // 0.17 原子序是小写：.monotonic/.acquire/.release/.seq_cst
-
+fn worker(io: Io) void {
+    _ = counter.fetchAdd(1, .monotonic); // 原子序小写
     mutex.lockUncancelable(io);
     defer mutex.unlock(io);
-    std.debug.print("worker {d}\n", .{id});
 }
 
-pub fn main(init: std.process.Init) !void {
-    const io = init.io;
+// 线程
+const t = try std.Thread.spawn(.{}, worker, .{io});
+t.join();
 
-    var threads: [4]std.Thread = undefined;
-    for (&threads, 0..) |*t, i| {
-        t.* = try std.Thread.spawn(.{}, worker, .{ io, @as(u32, @intCast(i)) });
-    }
-    for (threads) |t| t.join();
-
-    std.debug.print("counter={d}\n", .{counter.load(.monotonic)});
-}
-```
-
-- `std.Io.Mutex` 的方法都要 `io`：`lock(io) !void`（可取消）、`lockUncancelable(io) void`、`unlock(io) void`、`tryLock() bool`。
-- `std.Io` 里还有 `Condition`、`Semaphore`、`RwLock`；线程用 `std.Thread.spawn(.{}, func, args)` + `join()` / `detach()`。
-- 语言级 `async/await` 已移除，异步由 `std.Io` 内部实现。
-- 原子操作：`std.atomic.Value(T)` 的 `.load` / `.store` / `.fetchAdd` / `.swap` / `.cmpxchgWeak` 等。
-
-随机数、时间、日志：
-
-```zig
-// 伪随机
-var prng: std.Random.DefaultPrng = .init(12345); // Xoshiro256
-const rand = prng.random();
-const dice = rand.intRangeAtMost(u8, 1, 6);
-const frac = rand.float(f64);
-
-// 安全随机（通过 io）
+// 伪随机 & 安全随机
+var prng: std.Random.DefaultPrng = .init(12345);
+const dice = prng.random().intRangeAtMost(u8, 1, 6);
 var src: std.Random.IoSource = .{ .io = io };
 const token = src.interface().int(u64);
 
-// 时间
-const ts = Io.Clock.now(.real, io);     // wall clock
-const secs = ts.toSeconds();
+// 时间与日志
+const now_s = Io.Clock.now(.real, io).toSeconds();
 try io.sleep(.fromMilliseconds(10), .awake);
-_ = std.time.ns_per_ms;                 // 1_000_000
-
-std.debug.print("{d} {d} {x} {d}\n", .{ dice, frac, token, secs });
-
-// 日志（默认 stderr；可在 root 里定义 std_options.log_level 调整）
-std.log.info("x={d}", .{42});
-std.log.err("oops: {t}", .{error.Boom});
-
-// 退出（注意：不执行 defer，也不会 flush 缓冲的 stdout）
-std.process.exit(1);
+std.log.info("dice={d} token={x} now={d}", .{ dice, token, now_s });
 ```
 
 ---
 
-# [15. 常见坑速查]($heading.id("s30"))
+# [15. 高频易错点]($heading.id("s15"))
 
-1. **`{}` 不能打印 slice/array**：`[]const u8` 用 `{s}`，其他数组/切片用 `{any}`；error/enum 用 `{t}`。
-2. **转换内建在 `print(..., .{...})` 里需要 `@as`**：`@intCast` / `@floatFromInt` / `@bitCast` / `@truncate` 等都需要已知目标类型。
-3. **整数溢出/越界/`.?`/`unreachable`**：Debug 和 ReleaseSafe 会 panic 并打印堆栈；ReleaseFast 下是未定义行为。不要依赖溢出回绕，除非显式写 `+% -% *%`。
-4. **`var` 才可变，`const` 优先**；未使用的变量/参数用 `_ = x;` 丢弃，否则编译错误。
-5. **作用域退出才执行 `defer` / `errdefer`**，且 LIFO；`std.process.exit` 不执行 defer；缓冲的 stdout 要 `flush()`。
-6. **`ArrayList` 的方法都要传 allocator**（`append(gpa, x)`、`deinit(gpa)`）；`HashMap` 是 `init(gpa)` 托管式。
-7. **`StringHashMap` 不拷贝 key**：key 是临时字符串时注意生命周期，或自己 `dupe` 并在删除时释放。
-8. **`takeDelimiter` vs `takeDelimiterExclusive`**：前者返回 `!?[]u8`（EOF 为 null），后者返回 `![]u8`（EOF 是 `error.EndOfStream`）。
-9. **I/O 全部要 `io`**：`init.io`（测试里 `std.testing.io`）；不要再用 `std.io.getStdOut()` / `std.fs.cwd()` 的老 API。
-10. **`@import` 参数必须是编译期字符串字面量**：相对文件路径，或 build.zig 注册的模块名。
-11. **顶层只能有声明**：语句放函数或 `comptime {}` 里；顶层 `const x = blk: {...}` 本身就是 comptime，别在顶层写 `comptime blk:`（会报 redundant）。
-12. **`switch` 必须穷举**：枚举/union 不加 `else` 时漏分支编译报错；labeled switch 的 `continue :sw` 在 0.17 必须带操作数（`continue :sw new_val`）。
-13. **0.17 已移除**：`usingnamespace`、`async/await`、`errdefer |err|`、`void{}`、`@cImport`、`i0`、数组乘法 `**`（用 `@splat`）。
-14. **deprecated 但还能跑的旧名**：`std.builtin`→`std.lang`、`@intFromEnum`/`@enumFromInt`→`@backingInt`/`@fromBackingInt`、`builtin.cpu/.os`→`builtin.target.cpu/.target.os`、`std.heap.DebugAllocator`→`std.heap.SafeAllocator`、`std.meta.fieldNames` 等→直接 `@typeInfo`。
-
+1. **格式符**：slice/array 不能用 `{}`（用 `{s}` 或 `{any}`）；error/enum 用 `{t}`。
+2. **类型推断**：`@intCast` / `@bitCast` / `@truncate` 放在 `print` 元组里必须套 `@as(T, ...)`。
+3. **切片防溢出**：优先 `a[start..][0..len]`，别写 `a[start .. start + len]`。
+4. **生命周期**：`StringHashMap` 不拷贝 key；`std.process.exit()` 不跑 `defer` 也不 `flush()`。
+5. **容器传参**：`ArrayList` 需每步传 `gpa`；`HashMap` 托管版 `init(gpa)`。
+6. **顶层声明**：顶层 `const x = blk: { ... }` 本身就是 comptime，别加多余的 `comptime` 关键字。
+7. **`containsAtLeastScalar` 参数顺序**：元素在前、数量在后 → `(u8, "aa", 'a', 1)`。
+8. **`@hasDecl`**：仅对 `pub` 声明返回 `true`（同文件私有声明返回 `false`）。

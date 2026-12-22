@@ -150,7 +150,7 @@ body {
     background: var(--bg);
     color: var(--fg);
     font-family: var(--font-sans);
-    font-size: 16px;
+    font-size: 17px;
     line-height: 1.75;
 }
 
@@ -312,7 +312,7 @@ html[data-theme="dark"] .theme-btn .icon-moon {
     padding: 5px 10px;
     border-radius: 6px;
     color: var(--fg-soft);
-    font-size: 14px;
+    font-size: 15px;
     line-height: 1.45;
 }
 
@@ -372,7 +372,7 @@ html[data-theme="dark"] .theme-btn .icon-moon {
 
 .doc-title {
     margin: 0 0 6px;
-    font-size: 30px;
+    font-size: 32px;
     line-height: 1.3;
     letter-spacing: -0.02em;
 }
@@ -407,7 +407,7 @@ html[data-theme="dark"] .theme-btn .icon-moon {
 .doc-desc {
     margin: 0 0 12px;
     color: var(--fg-soft);
-    font-size: 15px;
+    font-size: 16px;
 }
 
 /* ---------- 正文 ---------- */
@@ -421,7 +421,7 @@ html[data-theme="dark"] .theme-btn .icon-moon {
 .prose {
     flex: 1;
     min-width: 0;
-    font-size: 15.5px;
+    font-size: 17px;
 }
 
 .prose > :first-child {
@@ -432,19 +432,19 @@ html[data-theme="dark"] .theme-btn .icon-moon {
     margin: 2em 0 0.6em;
     padding-bottom: 0.3em;
     border-bottom: 1px solid var(--border-soft);
-    font-size: 22px;
+    font-size: 24px;
     line-height: 1.4;
 }
 
 .prose h3 {
     margin: 1.6em 0 0.5em;
-    font-size: 18px;
+    font-size: 20px;
     line-height: 1.45;
 }
 
 .prose h4 {
     margin: 1.4em 0 0.4em;
-    font-size: 16px;
+    font-size: 17.5px;
 }
 
 .prose h2,
@@ -488,7 +488,7 @@ html[data-theme="dark"] .theme-btn .icon-moon {
     border-radius: 0 8px 8px 0;
     background: var(--bg-soft);
     color: var(--fg-soft);
-    font-size: 14.5px;
+    font-size: 16px;
 }
 
 .prose blockquote p {
@@ -537,7 +537,7 @@ html[data-theme="dark"] .theme-btn .icon-moon {
     margin: 1.1em 0;
     overflow-x: auto;
     border-collapse: collapse;
-    font-size: 14px;
+    font-size: 15.5px;
 }
 
 .prose th,
@@ -563,7 +563,7 @@ html[data-theme="dark"] .theme-btn .icon-moon {
     border-radius: 5px;
     background: var(--bg-inline);
     font-family: var(--font-mono);
-    font-size: 0.86em;
+    font-size: 0.9em;
     word-break: break-word;
 }
 
@@ -575,7 +575,7 @@ html[data-theme="dark"] .theme-btn .icon-moon {
     border: 1px solid var(--border-soft);
     border-radius: 10px;
     background: var(--bg-code);
-    font-size: 13.5px;
+    font-size: 15px;
     line-height: 1.62;
     -webkit-overflow-scrolling: touch;
 }
@@ -724,7 +724,7 @@ html[data-theme="dark"] .theme-btn .icon-moon {
     overflow-y: auto;
     padding-left: 12px;
     border-left: 1px solid var(--border-soft);
-    font-size: 13px;
+    font-size: 14px;
 }
 
 .toc-title {
@@ -801,14 +801,14 @@ html[data-theme="dark"] .theme-btn .icon-moon {
 }
 
 .card-title {
-    font-size: 16px;
+    font-size: 18px;
     font-weight: 700;
     color: var(--accent-strong);
 }
 
 .card-desc {
     color: var(--fg-soft);
-    font-size: 13.5px;
+    font-size: 15px;
     line-height: 1.5;
 }
 
@@ -862,7 +862,7 @@ html[data-theme="dark"] .theme-btn .icon-moon {
 .last-updated {
     margin-top: 18px;
     color: var(--fg-faint);
-    font-size: 13px;
+    font-size: 14px;
 }
 
 .last-updated span {
@@ -933,11 +933,15 @@ html[data-theme="dark"] .theme-btn .icon-moon {
     }
 
     .doc-title {
-        font-size: 24px;
+        font-size: 27px;
     }
 
     .prose {
-        font-size: 15px;
+        font-size: 16.5px;
+    }
+
+    .prose pre {
+        font-size: 14.5px;
     }
 
     .pager {
