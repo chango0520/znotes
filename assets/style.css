@@ -35,6 +35,12 @@
     --accent-bg: rgba(247, 164, 29, 0.12);
     --link: #0969da;
     --shadow: 0 1px 3px rgba(31, 35, 40, 0.08);
+    --glass-bg: rgba(255, 255, 255, 0.68);
+    --glass-border: rgba(31, 35, 40, 0.09);
+    --glass-highlight: rgba(255, 255, 255, 0.78);
+    --glass-shadow: 0 6px 24px rgba(31, 35, 40, 0.07);
+    --ambient-1: rgba(247, 164, 29, 0.11);
+    --ambient-2: rgba(9, 105, 218, 0.07);
 
     /* 语法高亮（light） */
     --hl-keyword: #cf222e;
@@ -66,6 +72,12 @@
         --accent-bg: rgba(247, 179, 43, 0.14);
         --link: #58a6ff;
         --shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+        --glass-bg: rgba(22, 27, 34, 0.62);
+        --glass-border: rgba(240, 246, 252, 0.11);
+        --glass-highlight: rgba(255, 255, 255, 0.08);
+        --glass-shadow: 0 8px 28px rgba(0, 0, 0, 0.36);
+        --ambient-1: rgba(247, 179, 43, 0.10);
+        --ambient-2: rgba(88, 166, 255, 0.09);
 
         --hl-keyword: #ff7b72;
         --hl-type: #79c0ff;
@@ -97,6 +109,12 @@ html[data-theme="dark"] {
     --accent-bg: rgba(247, 179, 43, 0.14);
     --link: #58a6ff;
     --shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+    --glass-bg: rgba(22, 27, 34, 0.62);
+    --glass-border: rgba(240, 246, 252, 0.11);
+    --glass-highlight: rgba(255, 255, 255, 0.08);
+    --glass-shadow: 0 8px 28px rgba(0, 0, 0, 0.36);
+    --ambient-1: rgba(247, 179, 43, 0.10);
+    --ambient-2: rgba(88, 166, 255, 0.09);
 
     --hl-keyword: #ff7b72;
     --hl-type: #79c0ff;
@@ -124,7 +142,11 @@ html {
 
 body {
     margin: 0;
-    background: var(--bg);
+    background-color: var(--bg);
+    background-image:
+        radial-gradient(640px 420px at 14% -8%, var(--ambient-1), transparent 70%),
+        radial-gradient(560px 380px at 88% 4%, var(--ambient-2), transparent 68%);
+    background-attachment: fixed;
     color: var(--fg);
     font-family: var(--font-sans);
     font-size: 17px;
@@ -151,9 +173,11 @@ a:hover {
     gap: 12px;
     height: 56px;
     padding: 0 16px;
-    background: color-mix(in srgb, var(--bg) 88%, transparent);
-    backdrop-filter: blur(10px);
-    border-bottom: 1px solid var(--border-soft);
+    background: var(--glass-bg);
+    -webkit-backdrop-filter: blur(18px) saturate(160%);
+    backdrop-filter: blur(18px) saturate(160%);
+    border-bottom: 1px solid var(--glass-border);
+    box-shadow: inset 0 -1px 0 var(--glass-highlight);
 }
 
 .brand {
@@ -255,8 +279,10 @@ html[data-theme="dark"] .theme-btn .icon-moon {
     height: calc(100vh - 56px);
     padding: 20px 12px;
     overflow-y: auto;
-    border-right: 1px solid var(--border-soft);
-    background: var(--bg);
+    border-right: 1px solid var(--glass-border);
+    background: color-mix(in srgb, var(--bg) 78%, transparent);
+    -webkit-backdrop-filter: blur(14px) saturate(140%);
+    backdrop-filter: blur(14px) saturate(140%);
     scrollbar-width: thin;
     scrollbar-color: var(--border) transparent;
 }
@@ -731,28 +757,33 @@ html[data-theme="dark"] .theme-btn .icon-moon {
     bottom: calc(20px + env(safe-area-inset-bottom, 0px));
     z-index: 32;
     padding: 8px 14px;
-    border: 1px solid var(--border);
+    border: 1px solid var(--glass-border);
     border-radius: 999px;
-    background: color-mix(in srgb, var(--bg) 92%, transparent);
-    backdrop-filter: blur(8px);
+    background: var(--glass-bg);
+    -webkit-backdrop-filter: blur(18px) saturate(165%);
+    backdrop-filter: blur(18px) saturate(165%);
     color: var(--fg);
     font-family: var(--font-sans);
     font-size: 14px;
     font-weight: 600;
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+    box-shadow: inset 0 1px 0 var(--glass-highlight), var(--glass-shadow);
     cursor: pointer;
+    transition: border-color 0.15s, color 0.15s, transform 0.15s;
 }
 
 .toc-fab:hover {
     border-color: var(--accent);
     color: var(--accent-strong);
+    transform: translateY(-1px);
 }
 
 .toc-backdrop {
     position: fixed;
     inset: 0;
     z-index: 44;
-    background: rgba(0, 0, 0, 0.35);
+    background: rgba(0, 0, 0, 0.32);
+    -webkit-backdrop-filter: blur(2px);
+    backdrop-filter: blur(2px);
 }
 
 .toc-backdrop.show {
@@ -768,10 +799,12 @@ html[data-theme="dark"] .theme-btn .icon-moon {
     max-height: 62vh;
     overflow-y: auto;
     padding: 14px 16px;
-    border: 1px solid var(--border);
-    border-radius: 14px;
-    background: var(--bg);
-    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.28);
+    border: 1px solid var(--glass-border);
+    border-radius: 16px;
+    background: var(--glass-bg);
+    -webkit-backdrop-filter: blur(22px) saturate(170%);
+    backdrop-filter: blur(22px) saturate(170%);
+    box-shadow: inset 0 1px 0 var(--glass-highlight), 0 14px 40px rgba(0, 0, 0, 0.28);
     font-size: 15px;
     scrollbar-width: thin;
     scrollbar-color: var(--border) transparent;
@@ -886,17 +919,20 @@ html[data-theme="dark"] .theme-btn .icon-moon {
     gap: 4px;
     min-width: 0;
     height: 100%;
-    padding: 16px;
-    border: 1px solid var(--border-soft);
-    border-radius: 12px;
-    background: var(--bg);
-    box-shadow: var(--shadow);
+    padding: 18px;
+    border: 1px solid var(--glass-border);
+    border-radius: 14px;
+    background: var(--glass-bg);
+    -webkit-backdrop-filter: blur(14px) saturate(150%);
+    backdrop-filter: blur(14px) saturate(150%);
+    box-shadow: inset 0 1px 0 var(--glass-highlight), var(--glass-shadow);
     color: var(--fg);
-    transition: border-color 0.15s, transform 0.15s;
+    transition: border-color 0.18s ease, transform 0.18s ease, box-shadow 0.18s ease;
 }
 
 .card:hover {
     border-color: var(--accent);
+    box-shadow: inset 0 1px 0 var(--glass-highlight), 0 10px 30px rgba(247, 164, 29, 0.12);
     text-decoration: none;
     transform: translateY(-2px);
 }
