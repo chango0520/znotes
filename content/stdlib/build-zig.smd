@@ -1,0 +1,241 @@
+---
+.title = "build.zig 专题：架构、依赖与 C 互操作",
+.description = "从项目骨架、多模块拆分、外部包管理到 C 库混编与进阶工程实践的完整指南。",
+.date = .date("2026-12-22T18:40:00"),
+.layout = "doc.shtml",
+---
+
+> 本篇核心 `build.zig` 多模块 + 编译期选项 + C 源文件混编示例已实测通过 `zig build run` 与 `zig build test`（对应版本见标题徽章）。
+
+# [1. 核心心智模型：它不是 Makefile，是一张 DAG]($heading.id("mental-model"))
+
+写 `build.zig` 前先想明白三件事，后面就不会懵：
+
+1. **它是构建图（DAG）描述程序**：`pub fn build(b: *std.Build)` 在**配置期**跑一遍，往 `b` 里注册一堆 `Step`（编译、安装、运行、测试）和它们之间的依赖关系；真正编译是在**执行期**由构建系统并发调度。
+2. **一等公民是 `Module`，不是文件**：Zig 新版构建系统里，代码、编译目标、优化等级、libc 开关、C 源文件、外部依赖，全都挂在 `*std.Build.Module` 上；`exe` / `lib` / `test` 只是消费这个 `Module` 的外壳。
+3. **路径永远用 `b.path(...)`**：别拼字符串或假设当前工作目录，这样项目被别人作为依赖 `zig fetch` 进去时也不会炸。
+
+# [2. 推荐项目骨架]($heading.id("layout"))
+
+别一上来搞十几层目录，按这个最小可扩展骨架起步，中小项目用到上线都够：
+
+```
+my-app/
+├── build.zig           # 构建图定义
+├── build.zig.zon       # 包元数据与依赖清单（类似 Cargo.toml）
+├── src/
+│   ├── main.zig        # 可执行程序入口（只做 CLI/参数/胶水）
+│   ├── root.zig        # 库入口（导出 pub API，方便别人复用和写集成测试）
+│   └── math.zig        # 业务子模块
+├── csrc/               # （可选）随项目一起编的 C 源码 / 头文件
+│   └── helper.c
+└── tests/              # （可选）端到端测试
+```
+
+**成熟做法**：把核心逻辑尽量放进 `root.zig`（模块化导出），`main.zig` 保持薄薄一层（解析参数、初始化 `io`/`gpa`、调核心库）。以后想同时提供 CLI + 静态库 + 基准测试，直接复用同一个 `Module` 就行。
+
+# [3. 一份可直接抄的 `build.zig` 模板]($heading.id("template"))
+
+这份模板一次覆盖：**标准选项、类型安全编译期配置、内部多模块、C 源码混编、参数透传、分模块测试**：
+
+```zig
+// build.zig
+const std = @import("std");
+
+pub fn build(b: *std.Build) void {
+    const target = b.standardTargetOptions(.{});
+    const optimize = b.standardOptimizeOption(.{});
+
+    // 1) 编译期选项：类似 C 的 -DAPP_NAME=...，但强类型且自动出现在 --help 里
+    const app_name = b.option([]const u8, "name", "App name") orelse "zdemo";
+    const opts = b.addOptions();
+    opts.addOption([]const u8, "app_name", app_name);
+
+    // 2) 内部子模块：可同时给 exe、lib 和外部依赖复用
+    const math_mod = b.createModule(.{
+        .root_source_file = b.path("src/math.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+
+    // 3) 主模块：挂内部模块 + 编译期选项 + C 源文件
+    const exe_mod = b.createModule(.{
+        .root_source_file = b.path("src/main.zig"),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+        .imports = &.{
+            .{ .name = "math", .module = math_mod },
+            .{ .name = "config", .module = opts.createModule() },
+        },
+    });
+    exe_mod.addCSourceFile(.{
+        .file = b.path("csrc/helper.c"),
+        .flags = &.{ "-std=c11", "-Wall" },
+    });
+
+    const exe = b.addExecutable(.{
+        .name = "zdemo",
+        .root_module = exe_mod,
+    });
+    b.installArtifact(exe);
+
+    // 4) zig build run -- hello
+    const run_cmd = b.addRunArtifact(exe);
+    run_cmd.step.dependOn(b.getInstallStep());
+    run_cmd.addPassthruArgs(); // 透传 `--` 后面的参数
+    b.step("run", "Run app").dependOn(&run_cmd.step);
+
+    // 5) zig build test：分别测子模块和主模块
+    const test_step = b.step("test", "Run all tests");
+    for ([_]*std.Build.Module{ math_mod, exe_mod }) |m| {
+        const t = b.addTest(.{ .root_module = m });
+        test_step.dependOn(&b.addRunArtifact(t).step);
+    }
+}
+```
+
+对应 `src/main.zig` 里直接 `@import` 模块名即可：
+
+```zig
+const std = @import("std");
+const math = @import("math");
+const config = @import("config");
+
+extern fn c_add(a: c_int, b: c_int) c_int;
+
+pub fn main(init: std.process.Init) !void {
+    const args = try init.minimal.args.toSlice(init.arena.allocator());
+    const v = math.double(c_add(2, 3));
+    std.debug.print("app={s} v={d} argc={d}\n", .{ config.app_name, v, args.len });
+}
+```
+
+> 运行时自定义选项：`zig build -Dname=znotes -Doptimize=ReleaseFast run -- hello`。
+
+# [4. 引入外部 Zig 包（`build.zig.zon`）]($heading.id("deps"))
+
+## [命令行拉取（自动计算哈希）]($heading.id("deps-fetch"))
+
+```sh
+# 1) 拉取 Git 仓库指定分支/标签/提交，并写入 build.zig.zon
+zig fetch --save git+https://github.com/user/repo.git#v1.0.0
+
+# 2) 拉取 Release 压缩包
+zig fetch --save https://github.com/user/repo/archive/refs/tags/v1.0.0.tar.gz
+
+# 3) 引用本地兄弟目录（开发联调神器）
+zig fetch --save ../my-local-lib
+```
+
+## [读懂 `build.zig.zon`]($heading.id("deps-zon"))
+
+```zig
+.{
+    .name = .my_app,          // 枚举字面量，不是字符串
+    .version = "0.1.0",
+    .fingerprint = 0x1234567890abcdef, // zig 首次构建会提示你填入
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        .foo = .{
+            .url = "git+https://github.com/user/foo.git#v1.0.0",
+            .hash = "...",
+        },
+        // 只有某平台/选项才用到的依赖可以懒加载
+        .win_only = .{
+            .url = "...",
+            .hash = "...",
+            .lazy = true,
+        },
+    },
+    // 别人 fetch 你这个库时只会打包这些文件，漏写会导致对方编译失败！
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+    },
+}
+```
+
+## [在 `build.zig` 中挂载依赖]($heading.id("deps-import"))
+
+```zig
+const foo_dep = b.dependency("foo", .{
+    .target = target,
+    .optimize = optimize,
+});
+exe_mod.addImport("foo", foo_dep.module("foo"));
+
+// 懒加载依赖：没用到时 zig 不会下载它
+if (target.result.os.tag == .windows) {
+    if (b.lazyDependency("win_only", .{
+        .target = target,
+        .optimize = optimize,
+    })) |win_dep| {
+        exe_mod.addImport("win_only", win_dep.module("win_only"));
+    }
+}
+```
+
+# [5. 引入 C 源码与 C 库（三种方案怎么选）]($heading.id("c-interop"))
+
+| 场景 | 推荐方案 | 说明 |
+|---|---|---|
+| 只调一两个 libc 或 C 函数 | `extern fn` + `link_libc = true` | 零依赖、最轻最快 |
+| 项目里自带少量 `.c` / `.h` | `addCSourceFile(s)` + `addIncludePath` | Zig 内置 clang，跨平台直接编，**连 gcc 都不用装** |
+| 链接系统库（如 `libm`、`sqlite3`） | `linkSystemLibrary("sqlite3", .{})` | 需本机已装开发头与库；可加 `.use_pkg_config = .force` |
+| 要完整解析复杂 `.h` 头文件 | 外部 **`translate-c`** 包 | 0.17 起已移除 `@cImport`，官方推荐改用外部包 |
+
+## [混编 C 源码 + 系统库]($heading.id("c-source"))
+
+```zig
+exe_mod.link_libc = true;
+exe_mod.addIncludePath(b.path("csrc/include"));
+exe_mod.addCSourceFiles(.{
+    .root = b.path("csrc"),
+    .files = &.{ "helper.c", "parser.c" },
+    .flags = &.{ "-std=c11", "-Wall", "-O2" },
+});
+exe_mod.linkSystemLibrary("m", .{});
+```
+
+## [用 `translate-c` 翻译头文件]($heading.id("c-translate"))
+
+```sh
+zig fetch --save git+https://codeberg.org/ziglang/translate-c#zig-0.17.x
+```
+
+```zig
+const tc_dep = b.dependency("translate_c", .{});
+const t: @import("translate_c").Translator = .init(tc_dep, .{
+    .c_source_file = b.path("csrc/c.h"),
+    .target = target,
+    .optimize = optimize,
+});
+exe_mod.addImport("c", t.mod);
+// 代码里直接：const c = @import("c");
+```
+
+# [6. 成熟开发者的日常工程技巧]($heading.id("pro-tips"))
+
+1. **导出库而不只是 exe**：如果你写的是可复用组件，用 `b.addModule("my_lib", .{ ... })` 暴露命名模块（供别人 `dep.module("my_lib")`），同时配一个 `b.addLibrary(.{ .linkage = .static, .name = "my_lib", .root_module = ... })` 给 C/其他语言链接。
+2. **交叉编译一条命令**：
+   ```sh
+   zig build -Dtarget=aarch64-linux-musl -Doptimize=ReleaseSmall
+   ```
+   纯 Zig 代码和自带 C 源码的项目，连 Docker 都不用就能打跨平台二进制。
+3. **开发期增量监听**：
+   ```sh
+   zig build -fincremental --watch
+   ```
+   配合编辑器保存即编，体验飞起（`x86_64-linux` 下支持最好）。
+4. **给 CI 配好 `fmt` 和 `check` 步**：把 `b.addFmt(.{ .paths = &.{"src", "build.zig"}, .check = true })` 挂到 `check` step 里，CI 跑 `zig build check test --summary all` 一步到位。
+5. **同时写多个目标别重复 `createModule`**：子模块对象（如 `math_mod`）建一次，挂到 `exe_mod`、`lib_mod` 和测试步上复用；但注意**所有引用方要保持一致的 `target` 和 `optimize`**。
+
+# [7. 高频踩坑清单]($heading.id("pitfalls"))
+
+1. **`link_libc = true` 忘加**：调了 `extern` 或 C 源码却报一堆 `undefined symbol`，先检查这一项。
+2. **老教程里的 `b.args`**：现在优先用 `run_cmd.addPassthruArgs()` 透传 `zig build run -- ...` 参数。
+3. **`build.zig.zon` 的 `.paths` 漏文件**：自己本地跑得好好的，别人一 `zig fetch` 就缺文件报错。发版前记得检查 `.paths`。
+4. **多个测试步结果看不清**：默认输出很克制，排查时加 `--summary all`（例如 `zig build test --summary all`）。
+5. **别把重逻辑塞进 `build.zig` 的顶层执行流**：记住 `build.zig` 只是在**搭图**，文件拷贝、代码生成等耗时动作必须封装成 `Step`（如 `addWriteFiles` / `addSystemCommand`），这样才能享受缓存和并发。
