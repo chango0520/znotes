@@ -70,11 +70,11 @@ assets/
 3. 调整标题与锚点：SuperMD 下建议正文主章节从 `#` 开始，并加 `$heading.id` 供目录跳转（配合 `zine.ziggy` 中的 `.headings_h2 = true`）：
    - `# [章节名]($heading.id("sec-id"))`
 4. 检查代码块语言标签：必须是 Zine 认识的语言（`zig`、`sh`、`bash`、`console`、`ziggy`、`json` 等）；无高亮语言时留空，不要写 `text`。
-5. 注意转义与链接：若原文里有裸写的 `$`，在正文中按 SuperMD 规则检查是否误触发指令；站内链接统一使用 `/znotes/...` 绝对路径。
+5. 注意转义与链接：若原文里有裸写的 `$`，在正文中按 SuperMD 规则检查是否误触发指令；站内链接写成 `/syntax/`、`/stdlib/io/` 这样的站内路径即可，SuperMD 会自动拼接 `url_path_prefix`（不要手动写 `/znotes`）。
 6. push 到 `main`，等 GitHub Actions 部署完成。
 
 ## 备忘
 
 - Zine 的 `zine_version` 必须和实际使用的版本一致。
-- `url_path_prefix` 是 `znotes`，站内链接都是绝对路径 `/znotes/...`。
+- `url_path_prefix` 是 `znotes`，正文站内链接不要手动带 `/znotes` 前缀，SuperMD 会自动拼接。
 - 交互脚本用 `<script defer>` 加载，脚本里在 DOMContentLoaded 后才绑定按钮。

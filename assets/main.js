@@ -94,6 +94,12 @@
         }
     });
 
+    // 窗口拉宽到桌面布局时关闭移动端抽屉，避免残留 open 状态
+    window.addEventListener("resize", function () {
+        if (window.innerWidth > 860) closeSidebar();
+        if (window.innerWidth > 1080) closeTocSheet();
+    });
+
     // 4. 代码块复制按钮（包一层 .code-wrap，防止横向滚动时按钮跟着滑走）
     function addCopyButtons() {
         var blocks = document.querySelectorAll(".prose pre");
@@ -152,12 +158,25 @@
             document.querySelectorAll(".toc a[href^='#'], .toc-sheet a[href^='#']")
         );
         if (!links.length) return;
+
+        // 只在正文区域内查找锚点，避免与页面骨架（如 main/title/body）的 id 冲突
+        var prose = document.querySelector(".prose");
+        var proseIds = Object.create(null);
+        if (prose) {
+            var withIds = prose.querySelectorAll("[id]");
+            for (var j = 0; j < withIds.length; j++) {
+                if (!proseIds[withIds[j].id]) {
+                    proseIds[withIds[j].id] = withIds[j];
+                }
+            }
+        }
+
         var targets = [];
-        var seen = {};
+        var seen = Object.create(null);
         links.forEach(function (a) {
             var id = decodeURIComponent(a.getAttribute("href").slice(1));
             if (seen[id]) return;
-            var el = document.getElementById(id);
+            var el = proseIds[id] || document.getElementById(id);
             if (el) {
                 seen[id] = true;
                 targets.push({ id: id, el: el });
@@ -166,28 +185,51 @@
         if (!targets.length) return;
 
         var ticking = false;
+        function scheduleUpdate() {
+            if (ticking) return;
+            ticking = true;
+            window.requestAnimationFrame(update);
+        }
+
         function update() {
             ticking = false;
-            var pos = window.scrollY + 90;
+            var scrollY = window.scrollY;
+            var pos = scrollY + 90;
+            var tops = [];
+            for (var i = 0; i < targets.length; i++) {
+                tops[i] = targets[i].el.getBoundingClientRect().top + scrollY;
+            }
+
             var current = targets[0];
-            if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 40) {
-                current = targets[targets.length - 1];
-            } else {
-                for (var i = 0; i < targets.length; i++) {
-                    if (targets[i].el.offsetTop <= pos) current = targets[i];
+            var bestTop = -Infinity;
+            for (var k = 0; k < targets.length; k++) {
+                if (tops[k] <= pos && tops[k] >= bestTop) {
+                    bestTop = tops[k];
+                    current = targets[k];
                 }
             }
+
+            // 滚动到页面底部时高亮最后一节（页面不可滚动时保持在第一节）
+            if (scrollY > 0 && window.innerHeight + scrollY >= document.documentElement.scrollHeight - 40) {
+                var last = targets[0];
+                var lastTop = -Infinity;
+                for (var m = 0; m < targets.length; m++) {
+                    if (tops[m] >= lastTop) {
+                        lastTop = tops[m];
+                        last = targets[m];
+                    }
+                }
+                current = last;
+            }
+
             links.forEach(function (a) {
                 var id = decodeURIComponent(a.getAttribute("href").slice(1));
                 a.classList.toggle("active", id === current.id);
             });
         }
-        window.addEventListener("scroll", function () {
-            if (!ticking) {
-                ticking = true;
-                window.requestAnimationFrame(update);
-            }
-        }, { passive: true });
+
+        window.addEventListener("scroll", scheduleUpdate, { passive: true });
+        window.addEventListener("resize", scheduleUpdate, { passive: true });
         update();
     }
 

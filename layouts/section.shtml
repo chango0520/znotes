@@ -1,6 +1,6 @@
 <extend template="base.shtml">
 <title id="title" :text="$page.title.suffix(' · ', $site.title)"></title>
-<main id="main" class="main">
+<main id="site-main" class="main">
     <article class="doc">
         <header class="doc-head">
             <div class="crumbs">

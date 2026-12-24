@@ -475,13 +475,6 @@ html[data-theme="dark"] .theme-btn .icon-moon {
     font-size: 17.5px;
 }
 
-.prose h2,
-.prose h3,
-.prose h4,
-.prose h5 {
-    scroll-margin-top: 72px;
-}
-
 .prose h2 a,
 .prose h3 a,
 .prose h4 a {
@@ -810,10 +803,6 @@ html[data-theme="dark"] .theme-btn .icon-moon {
     backdrop-filter: blur(2px);
 }
 
-.toc-backdrop.show {
-    display: block;
-}
-
 .toc-sheet {
     position: fixed;
     left: 12px;
@@ -832,10 +821,6 @@ html[data-theme="dark"] .theme-btn .icon-moon {
     font-size: 15px;
     scrollbar-width: thin;
     scrollbar-color: var(--border) transparent;
-}
-
-.toc-sheet.open {
-    display: block;
 }
 
 .toc-sheet-head {
@@ -1067,6 +1052,11 @@ html[data-theme="dark"] .theme-btn .icon-moon {
     .toc-fab {
         display: inline-flex;
         align-items: center;
+    }
+
+    .toc-backdrop.show,
+    .toc-sheet.open {
+        display: block;
     }
 }
 

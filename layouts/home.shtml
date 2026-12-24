@@ -1,6 +1,6 @@
 <extend template="base.shtml">
 <title id="title" :text="$site.title"></title>
-<main id="main" class="main">
+<main id="site-main" class="main">
     <article class="doc home">
         <header class="doc-head">
             <div class="title-row">
