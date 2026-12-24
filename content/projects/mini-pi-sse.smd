@@ -1,0 +1,284 @@
+---
+.title = "Mini-Pi（二）：流式 HTTP/SSE 客户端与沙箱工具执行",
+.description = "用 *Io.Reader 按行解析 OpenAI-compatible SSE 增量分片，接入 std.http.Client，并实现带路径沙箱的 read/write/edit/bash。",
+.date = .date("2026-12-24T18:32:00"),
+.layout = "doc.shtml",
+---
+
+> 本篇全部代码与测试已通过 `zig test` 验证（对应版本见标题徽章）。接上一篇 [Mini-Pi（一）](/projects/mini-pi-core/)，默认上下文：`const std = @import("std"); const Io = std.Io; const path = Io.Dir.path;`。
+
+# [1. 这一篇要解决哪两件事？]($heading.id("goal"))
+
+把 [core.zig](/projects/mini-pi-core/) 接到真实世界，只差两层适配器：
+
+1. **流式 LLM 客户端**：通过 `std.http.Client` 发 `POST /v1/chat/completions`（`stream: true`），从 SSE 流里边读边拼 `delta.content` 与**分片到达的 `delta.tool_calls.function.arguments`**；
+2. **四个核心工具**：`read`、`write`、`edit`、`bash`，全部绑定在同一个工作区 `Io.Dir` 沙箱句柄上，防止模型把路径写到工作区外面。
+
+# [2. 零正则 SSE 解析器：只依赖 `*Io.Reader`]($heading.id("sse"))
+
+SSE 协议的本质非常朴素：逐行读取，忽略空行和 `:` 注释行，遇到 `data: [DONE]` 结束，其余 `data: {...}` 都是 JSON。重点在于**同一个 `tool_call` 的 `arguments` 会被拆成多块按 `index` 陆续送到**，所以要维护一个按 `index` 索引的缓冲区列表：
+
+```zig
+const std = @import("std");
+const Io = std.Io;
+const core = @import("core.zig");
+
+const StreamToolCallBuf = struct {
+    id: std.ArrayList(u8) = .empty,
+    name: std.ArrayList(u8) = .empty,
+    args: std.ArrayList(u8) = .empty,
+};
+
+const Chunk = struct {
+    choices: []const struct {
+        delta: struct {
+            content: ?[]const u8 = null,
+            tool_calls: ?[]const struct {
+                index: usize = 0,
+                id: ?[]const u8 = null,
+                function: ?struct {
+                    name: ?[]const u8 = null,
+                    arguments: ?[]const u8 = null,
+                } = null,
+            } = null,
+        } = .{},
+    } = &.{},
+};
+
+pub fn parseSseStream(
+    arena: std.mem.Allocator,
+    reader: *Io.Reader,
+    delta_ctx: ?*anyopaque,
+    on_text_delta: ?*const fn (ctx: ?*anyopaque, text: []const u8) void,
+) !core.AssistantTurn {
+    var content_buf: std.ArrayList(u8) = .empty;
+    var tool_bufs: std.ArrayList(StreamToolCallBuf) = .empty;
+
+    while (try reader.takeDelimiter('\n')) |raw| {
+        const line = std.mem.trimEnd(u8, raw, "\r");
+        if (line.len == 0 or line[0] == ':') continue;
+        if (!std.mem.startsWith(u8, line, "data:")) continue;
+
+        const payload = std.mem.trimStart(u8, line["data:".len..], " ");
+        if (std.mem.eql(u8, payload, "[DONE]")) break;
+
+        var chunk_arena: std.heap.ArenaAllocator = .init(arena);
+        defer chunk_arena.deinit();
+
+        const parsed = try std.json.parseFromSlice(Chunk, chunk_arena.allocator(), payload, .{
+            .ignore_unknown_fields = true,
+        });
+        if (parsed.value.choices.len == 0) continue;
+        const delta = parsed.value.choices[0].delta;
+
+        if (delta.content) |text| {
+            try content_buf.appendSlice(arena, text);
+            if (on_text_delta) |cb| cb(delta_ctx, text);
+        }
+        if (delta.tool_calls) |calls| {
+            for (calls) |tc| {
+                while (tool_bufs.items.len <= tc.index) {
+                    try tool_bufs.append(arena, .{});
+                }
+                const slot = &tool_bufs.items[tc.index];
+                if (tc.id) |id| try slot.id.appendSlice(arena, id);
+                if (tc.function) |f| {
+                    if (f.name) |n| try slot.name.appendSlice(arena, n);
+                    if (f.arguments) |a| try slot.args.appendSlice(arena, a);
+                }
+            }
+        }
+    }
+
+    const calls = try arena.alloc(core.ToolCall, tool_bufs.items.len);
+    for (tool_bufs.items, 0..) |b, i| {
+        calls[i] = .{
+            .id = b.id.items,
+            .name = b.name.items,
+            .arguments_json = b.args.items,
+        };
+    }
+    return .{ .content = content_buf.items, .tool_calls = calls };
+}
+```
+
+> 生产优化小提示：示例里为了省一个参数，`chunk_arena` 直接挂在 `arena` 上。长对话流式输出时，建议给 `chunk_arena` 单独传 `init.gpa` 并在每轮 `reset(.retain_capacity)`，避免中间 JSON 块累积到整轮结束才释放。
+
+单测同样不需要网络，直接把真实分片 SSE 文本塞进 `Io.Reader.fixed`：
+
+```zig
+test "parseSseStream reassembles chunked content and tool_call arguments" {
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    const sse =
+        ": keepalive\n" ++
+        "data: {\"choices\":[{\"delta\":{\"content\":\"Hi \"}}]}\r\n\n" ++
+        "data: {\"choices\":[{\"delta\":{\"content\":\"zig\"}}]}\n\n" ++
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"function\":{\"name\":\"read\",\"arguments\":\"{\\\"path\\\":\"}}]}}]}\n\n" ++
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"a.txt\\\"}\"}}]}}]}\n\n" ++
+        "data: [DONE]\n\n";
+
+    var r = Io.Reader.fixed(sse);
+    const turn = try parseSseStream(arena_state.allocator(), &r, null, null);
+    try std.testing.expectEqualStrings("Hi zig", turn.content);
+    try std.testing.expectEqualStrings("{\"path\":\"a.txt\"}", turn.tool_calls[0].arguments_json);
+}
+```
+
+# [3. 接上 `std.http.Client`（`OpenAiProvider`）]($heading.id("client"))
+
+发送请求体用 `std.json.Stringify` 流式写进 `Io.Writer.Allocating`，收到响应头后**直接把 `res.reader(&transfer_buf)` 喂给同一个 `parseSseStream`**：
+
+```zig
+pub const OpenAiProvider = struct {
+    client: *std.http.Client,
+    url: []const u8,
+    api_key: []const u8,
+    model: []const u8,
+
+    fn completeImpl(ctx: *anyopaque, arena: std.mem.Allocator, messages: []const core.Message) !core.AssistantTurn {
+        const self: *OpenAiProvider = @ptrCast(@alignCast(ctx));
+
+        var body_aw: Io.Writer.Allocating = .init(arena);
+        var jw: std.json.Stringify = .{ .writer = &body_aw.writer };
+        try jw.beginObject();
+        try jw.objectField("model");
+        try jw.write(self.model);
+        try jw.objectField("stream");
+        try jw.write(true);
+        try jw.objectField("messages");
+        try jw.beginArray();
+        for (messages) |m| {
+            try jw.beginObject();
+            try jw.objectField("role");
+            try jw.write(@tagName(m.role));
+            try jw.objectField("content");
+            try jw.write(m.content);
+            if (m.tool_call_id) |id| {
+                try jw.objectField("tool_call_id");
+                try jw.write(id);
+            }
+            if (m.tool_calls.len > 0) {
+                try jw.objectField("tool_calls");
+                try jw.beginArray();
+                for (m.tool_calls) |tc| {
+                    try jw.beginObject();
+                    try jw.objectField("id");
+                    try jw.write(tc.id);
+                    try jw.objectField("type");
+                    try jw.write("function");
+                    try jw.objectField("function");
+                    try jw.beginObject();
+                    try jw.objectField("name");
+                    try jw.write(tc.name);
+                    try jw.objectField("arguments");
+                    try jw.write(tc.arguments_json);
+                    try jw.endObject();
+                    try jw.endObject();
+                }
+                try jw.endArray();
+            }
+            try jw.endObject();
+        }
+        try jw.endArray();
+        try jw.endObject();
+
+        const auth = try arena.print("Bearer {s}", .{self.api_key});
+        const uri = try std.Uri.parse(self.url);
+        var req = try self.client.request(.POST, uri, .{
+            .extra_headers = &.{
+                .{ .name = "content-type", .value = "application/json" },
+                .{ .name = "authorization", .value = auth },
+            },
+        });
+        defer req.deinit();
+
+        try req.sendBodyComplete(body_aw.written());
+        var redirect_buf: [1024]u8 = undefined;
+        var res = try req.receiveHead(&redirect_buf);
+        if (res.head.status != .ok) return error.UpstreamHttpError;
+
+        var transfer_buf: [4096]u8 = undefined;
+        return parseSseStream(arena, res.reader(&transfer_buf), null, null);
+    }
+
+    pub fn provider(self: *OpenAiProvider) core.Provider {
+        return .{ .ctx = self, .complete_fn = completeImpl };
+    }
+};
+```
+
+> 只需换掉 `url`、`api_key` 和 `model`，OpenAI、兼容中转、本地 Ollama / vLLM 都能直接通。另外注意：**Zig 0.17.1 起，发过请求体的 `std.http` 请求在 `deinit()` 结束前会把未读完的响应读到末尾**，所以服务端流式结束时务必正常关闭或发 `[DONE]`。
+
+# [4. 四个沙箱工具：`read` / `write` / `edit` / `bash`]($heading.id("tools"))
+
+这里把 `pi` 最实用也最安全的设计直接抄过来：
+
+- **路径沙箱**：`safeWorkspacePath` 拒绝绝对路径、`..`、`.`、反斜杠、空字节，打开文件时叠加 `.resolve_beneath = true`；
+- **原子写入**：`write` 和 `edit` 都走 `createFileAtomic` + `replace`，半截崩溃不会毁掉源码；
+- **精确唯一匹配编辑（`edit`）**：要替换的 `old` 片段必须**恰好出现 1 次**（0 次报 `TextNotFound`，≥2 次报 `AmbiguousMatch`），逼模型带上足够上下文，杜绝误改；
+- **子进程输出封顶（`bash`）**：用 `std.process.run` 指定 `.cwd = .{ .dir = self.root }` 以及 `.stdout_limit` / `.stderr_limit`，防止一条 `find /` 把内存打爆。
+
+```zig
+pub fn safeWorkspacePath(raw: []const u8) ?[]const u8 {
+    if (raw.len == 0 or path.isAbsolute(raw)) return null;
+    if (std.mem.findScalar(u8, raw, 0) != null) return null;
+    if (std.mem.findScalar(u8, raw, '\\') != null) return null;
+
+    var it = std.mem.splitScalar(u8, raw, '/');
+    while (it.next()) |seg| {
+        if (seg.len == 0 or std.mem.eql(u8, seg, ".") or std.mem.eql(u8, seg, "..")) {
+            return null;
+        }
+    }
+    return raw;
+}
+
+pub fn edit(self: *WorkspaceTools, arena: std.mem.Allocator, args_json: []const u8) ![]const u8 {
+    const Args = struct { path: []const u8, old: []const u8, new: []const u8 };
+    const parsed = try std.json.parseFromSlice(Args, arena, args_json, .{ .ignore_unknown_fields = true });
+    if (parsed.value.old.len == 0) return error.EmptySearch;
+    const rel = safeWorkspacePath(parsed.value.path) orelse return error.PathOutsideWorkspace;
+
+    const file = try self.root.openFile(self.io, rel, .{ .resolve_beneath = true });
+    defer file.close(self.io);
+    var rbuf: [4096]u8 = undefined;
+    var fr = file.reader(self.io, &rbuf);
+    const orig = try fr.interface.allocRemaining(arena, .limited(self.max_file_bytes));
+
+    const first = std.mem.find(u8, orig, parsed.value.old) orelse return error.TextNotFound;
+    if (std.mem.find(u8, orig[first + parsed.value.old.len ..], parsed.value.old) != null) {
+        return error.AmbiguousMatch;
+    }
+
+    const updated = try std.mem.concat(arena, u8, &.{
+        orig[0..first],
+        parsed.value.new,
+        orig[first + parsed.value.old.len ..],
+    });
+    var af = try self.root.createFileAtomic(self.io, rel, .{ .replace = true });
+    defer af.deinit(self.io);
+    try af.file.writeStreamingAll(self.io, updated);
+    try af.replace(self.io);
+    return arena.print("edited {s}", .{rel});
+}
+
+pub fn bash(self: *WorkspaceTools, arena: std.mem.Allocator, args_json: []const u8) ![]const u8 {
+    const Args = struct { command: []const u8 };
+    const parsed = try std.json.parseFromSlice(Args, arena, args_json, .{ .ignore_unknown_fields = true });
+
+    const res = try std.process.run(arena, self.io, .{
+        .argv = &.{ "sh", "-c", parsed.value.command },
+        .cwd = .{ .dir = self.root },
+        .stdout_limit = .limited(self.max_cmd_bytes),
+        .stderr_limit = .limited(self.max_cmd_bytes),
+    });
+    const code: i32 = switch (res.term) {
+        .exited => |c| c,
+        else => -1,
+    };
+    return arena.print("exit={d}\nstdout:\n{s}\nstderr:\n{s}", .{ code, res.stdout, res.stderr });
+}
+```
+
+最后用 `asTools()` 适配器把 4 个方法打包成 `[4]core.Tool`，就能直接塞进 `core.runAgentLoop` 了。下一篇也是收官篇，我们加上 **JSONL 会话持久化** 并用本地 Mock SSE `std.http.Server` 跑通完整端到端联调！

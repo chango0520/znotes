@@ -1,7 +1,7 @@
 ---
 .title = "TCP Echo 服务：协议层与传输层解耦",
 .description = "写一个支持并发连接和 quit 退出的 TCP 回显服务器，并把协议逻辑从 socket 里拆出来直接用内存单测。",
-.date = .date("2026-12-24T18:32:00"),
+.date = .date("2026-12-24T18:36:00"),
 .layout = "doc.shtml",
 ---
 

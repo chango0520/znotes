@@ -24,7 +24,7 @@ content/
   # 按主题分组的子目录（每个子目录需放一个 index.smd）：
   stdlib/                     # 标准库实战
   advanced/                   # 工程化与进阶（build.zig / comptime）
-  projects/                   # 项目实战（minigrep / tcp-echo / http-server）
+  projects/                   # 项目实战（minigrep / tcp-echo / HTTP / Mini-Pi）
 layouts/
   templates/base.shtml        # 公共骨架（顶栏 / 侧边栏 / 主题切换）
   home.shtml                  # 首页布局（含动态生成的官方文档链接）

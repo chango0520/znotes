@@ -1,0 +1,242 @@
+---
+.title = "Mini-Pi（一）：Agent Loop、工具抽象与 Mock 确定性单测",
+.description = "借鉴 pi 的极简哲学，用 Zig 构建零外部依赖的 Coding Agent 核心循环、类型擦除 Tool/Provider 接口与确定性单测。",
+.date = .date("2026-12-24T18:33:00"),
+.layout = "doc.shtml",
+---
+
+> 本系列分三篇打造一个极简 Coding Agent Harness —— **Mini-Pi**（只保留 1 套 OpenAI-compatible SSE 协议 + 4 个核心工具 + JSONL 会话，不堆 TUI/MCP 噪音）。本篇全部代码与测试已通过 `zig test` 验证（对应版本见标题徽章）。
+
+# [1. 系列路线与为什么选 `pi` 风格？]($heading.id("series"))
+
+市面上的 Agent 框架动辄几十层抽象，反而把本质掩盖了。`pi` 证明了一件事：**一个好用的 Coding Agent 核心其实小得惊人**——就是「消息列表 + LLM 流式调用 + 4 个文件/命令工具 + append-only 会话日志」。
+
+这正好和 ZNotes 一直贯彻的解耦原则严丝合缝，我们拆成三篇：
+
+1. **本篇（core）**：数据模型、类型擦除 `Tool` / `Provider` 接口、有界 `runAgentLoop`、用内存 Mock 零 API Key 跑通多轮 tool call；
+2. **[第二篇（sse + tools）](/projects/mini-pi-sse/)**：接上 `std.http.Client` 与 SSE 流式分片解析，以及带沙箱保护的 `read` / `write` / `edit` / `bash`；
+3. **[第三篇（session + 收官）](/projects/mini-pi-session/)**：JSONL 会话持久化与尾行容错，并起一个本地 Mock SSE `std.http.Server` 跑通完整端到端闭环。
+
+# [2. 核心模块边界（`core.zig`）]($heading.id("arch"))
+
+```
+mini-pi/
+└── src/
+    ├── core.zig       # 零网络、零磁盘：Message / Event / Tool / Provider / runAgentLoop
+    ├── sse_tools.zig  # SSE 解析器 + std.http.Client + 沙箱工具 (read/write/edit/bash)
+    └── session.zig    # JSONL append-only 会话持久化 + 本地 Mock SSE 端到端测试
+```
+
+`core.zig` 只依赖 `std` 里的基础容器和格式化——**不管将来换成 OpenAI、Ollama、本地 mock 还是测试桩，核心循环一行都不用改**。
+
+# [3. 消息模型与类型擦除接口]($heading.id("types"))
+
+Zig 没有 trait/interface 关键字，最地道的小型接口写法就是 **“函数指针 + `ctx: *anyopaque`”**（标准库的 `std.mem.Allocator` 和 `std.Io` 都是这个套路）：
+
+```zig
+const std = @import("std");
+
+pub const Role = enum {
+    system,
+    user,
+    assistant,
+    tool,
+};
+
+pub const ToolCall = struct {
+    id: []const u8,
+    name: []const u8,
+    arguments_json: []const u8,
+};
+
+pub const Message = struct {
+    role: Role,
+    content: []const u8 = "",
+    tool_calls: []const ToolCall = &.{},
+    tool_call_id: ?[]const u8 = null,
+};
+
+pub const AssistantTurn = struct {
+    content: []const u8 = "",
+    tool_calls: []const ToolCall = &.{},
+};
+
+pub const Tool = struct {
+    name: []const u8,
+    description: []const u8,
+    ctx: *anyopaque,
+    execute_fn: *const fn (ctx: *anyopaque, arena: std.mem.Allocator, args_json: []const u8) anyerror![]const u8,
+
+    pub fn execute(self: Tool, arena: std.mem.Allocator, args_json: []const u8) ![]const u8 {
+        return self.execute_fn(self.ctx, arena, args_json);
+    }
+};
+
+pub const Provider = struct {
+    ctx: *anyopaque,
+    complete_fn: *const fn (ctx: *anyopaque, arena: std.mem.Allocator, messages: []const Message) anyerror!AssistantTurn,
+
+    pub fn complete(self: Provider, arena: std.mem.Allocator, messages: []const Message) !AssistantTurn {
+        return self.complete_fn(self.ctx, arena, messages);
+    }
+};
+
+pub const Event = union(enum) {
+    assistant_text: []const u8,
+    tool_start: ToolCall,
+    tool_done: struct { id: []const u8, output: []const u8, is_error: bool },
+    turn_limit: usize,
+};
+```
+
+用 tagged union `Event` 把执行过程往外广播，CLI 可以拿来打终端进度、测试可以拿来录事件序列，循环本身不碰 `stdout`。
+
+# [4. 有界 Agent Loop]($heading.id("loop"))
+
+整个 Agent 循环的核心其实不到 50 行，但藏着三个很关键的工程决定：
+
+1. **必须有 `max_steps` 上限**：防止模型陷入死循环烧光 token；
+2. **工具报错不中断整个循环**：无论是未知工具还是执行失败，都把错误文本作为 `.tool` 消息喂回给模型，让模型有机会自我修正；
+3. **统一用 `arena` 承载本轮消息与工具结果**：整次运行结束一把释放，避免到处纠结谁 `free` 哪段 JSON 字符串。
+
+```zig
+pub const LoopResult = struct {
+    turns: usize,
+    final_text: []const u8,
+    hit_limit: bool,
+};
+
+pub fn findTool(tools: []const Tool, name: []const u8) ?Tool {
+    for (tools) |t| {
+        if (std.mem.eql(u8, t.name, name)) return t;
+    }
+    return null;
+}
+
+pub fn runAgentLoop(
+    arena: std.mem.Allocator,
+    provider: Provider,
+    tools: []const Tool,
+    messages: *std.ArrayList(Message),
+    max_steps: usize,
+    event_ctx: ?*anyopaque,
+    on_event: ?*const fn (ctx: ?*anyopaque, ev: Event) void,
+) !LoopResult {
+    var last_text: []const u8 = "";
+
+    for (0..max_steps) |step| {
+        const turn = try provider.complete(arena, messages.items);
+        if (turn.content.len > 0) {
+            last_text = turn.content;
+            if (on_event) |cb| cb(event_ctx, .{ .assistant_text = turn.content });
+        }
+
+        try messages.append(arena, .{
+            .role = .assistant,
+            .content = turn.content,
+            .tool_calls = turn.tool_calls,
+        });
+
+        // 模型没有请求工具调用 → 本轮对话结束
+        if (turn.tool_calls.len == 0) {
+            return .{
+                .turns = step + 1,
+                .final_text = last_text,
+                .hit_limit = false,
+            };
+        }
+
+        for (turn.tool_calls) |call| {
+            if (on_event) |cb| cb(event_ctx, .{ .tool_start = call });
+
+            var is_error = false;
+            const output = if (findTool(tools, call.name)) |tool|
+                tool.execute(arena, call.arguments_json) catch |err| blk: {
+                    is_error = true;
+                    break :blk try arena.print("tool error: {t}", .{err});
+                }
+            else blk: {
+                is_error = true;
+                break :blk try arena.print("unknown tool: {s}", .{call.name});
+            };
+
+            if (on_event) |cb| cb(event_ctx, .{ .tool_done = .{
+                .id = call.id,
+                .output = output,
+                .is_error = is_error,
+            } });
+
+            try messages.append(arena, .{
+                .role = .tool,
+                .content = output,
+                .tool_call_id = call.id,
+            });
+        }
+    }
+
+    if (on_event) |cb| cb(event_ctx, .{ .turn_limit = max_steps });
+    return .{
+        .turns = max_steps,
+        .final_text = last_text,
+        .hit_limit = true,
+    };
+}
+```
+
+# [5. 零 API Key 单测：MockProvider 验证多轮工具调用]($heading.id("tests"))
+
+测试里最容易踩的坑是：**别在 `MockProvider.complete` 里返回指向局部栈数组的 `&calls` 切片**，要像下面这样用 `a.dupe(ToolCall, &.{...})` 分配在传入的 `arena` 里：
+
+```zig
+test "runAgentLoop executes multi-turn tool call with mock provider" {
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const MockProvider = struct {
+        step: usize = 0,
+        fn complete(ctx: *anyopaque, a: std.mem.Allocator, msgs: []const Message) !AssistantTurn {
+            const self: *@This() = @ptrCast(@alignCast(ctx));
+            defer self.step += 1;
+            if (self.step == 0) {
+                const calls = try a.dupe(ToolCall, &.{.{
+                    .id = "call_1",
+                    .name = "echo",
+                    .arguments_json = "{\"text\":\"hello\"}",
+                }});
+                return .{ .content = "checking...", .tool_calls = calls };
+            }
+            const last = msgs[msgs.len - 1];
+            try std.testing.expectEqual(Role.tool, last.role);
+            try std.testing.expectEqualStrings("echoed:{\"text\":\"hello\"}", last.content);
+            return .{ .content = "done!" };
+        }
+    };
+    const EchoTool = struct {
+        fn run(_: *anyopaque, a: std.mem.Allocator, args: []const u8) ![]const u8 {
+            return a.print("echoed:{s}", .{args});
+        }
+    };
+
+    var mock: MockProvider = .{};
+    var dummy: u8 = 0;
+    const tools = [_]Tool{.{
+        .name = "echo",
+        .description = "echo args",
+        .ctx = &dummy,
+        .execute_fn = EchoTool.run,
+    }};
+    const provider: Provider = .{ .ctx = &mock, .complete_fn = MockProvider.complete };
+
+    var msgs: std.ArrayList(Message) = .empty;
+    try msgs.append(arena, .{ .role = .user, .content = "say hello" });
+
+    const res = try runAgentLoop(arena, provider, &tools, &msgs, 4, null, null);
+    try std.testing.expect(!res.hit_limit);
+    try std.testing.expectEqual(@as(usize, 2), res.turns);
+    try std.testing.expectEqualStrings("done!", res.final_text);
+    try std.testing.expectEqual(@as(usize, 4), msgs.items.len);
+}
+```
+
+下一篇我们把真正的 **SSE 流式 LLM 客户端** 和 **工作区沙箱工具** 接进来。

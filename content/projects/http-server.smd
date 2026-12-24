@@ -1,7 +1,7 @@
 ---
 .title = "迷你 HTTP 服务器：请求解析、路由与协议层单测",
 .description = "用 std.http.Server 处理 HTTP/1.1 请求，拆出可内存单测的协议层，再接到真实 TCP 监听上。",
-.date = .date("2026-12-24T18:31:00"),
+.date = .date("2026-12-24T18:35:00"),
 .layout = "doc.shtml",
 ---
 

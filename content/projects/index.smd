@@ -1,6 +1,6 @@
 ---
 .title = "项目实战",
-.description = "用真实小项目练架构解耦：不把逻辑全塞进 main，核心层零外部依赖直接可测。",
+.description = "从 CLI、TCP、生产化 HTTP 服务器到 Mini-Pi Agent Harness 三篇收官，全部贯彻核心层零外部依赖直接可测。",
 .date = .date("2026-12-24T19:10:00"),
 .layout = "section.shtml",
 ---

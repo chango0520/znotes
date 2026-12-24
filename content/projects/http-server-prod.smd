@@ -1,0 +1,338 @@
+---
+.title = "生产化 HTTP 服务器：线程池背压、静态文件安全与优雅关闭",
+.description = "在迷你 HTTP 服务器基础上组装配置加载、有界队列 503 背压、防穿越静态文件、每请求 Arena 与 std.http.Client 端到端测试。",
+.date = .date("2026-12-24T18:34:00"),
+.layout = "doc.shtml",
+---
+
+> 本篇全部代码与测试（含 `std.http.Client` 真实端口端到端测试）均已通过 `zig test` 验证（对应版本见标题徽章）。默认上下文：`const std = @import("std"); const Io = std.Io; const path = Io.Dir.path;`。
+
+# [1. 和「迷你 HTTP 服务器」有什么区别？]($heading.id("diff"))
+
+上一篇 [迷你 HTTP 服务器](/projects/http-server/) 只为了讲清一件事：**把 `std.http.Server` 放进 `*Io.Reader` / `*Io.Writer` 协议层，做到零端口单测**。这一篇是把前面学过的所有标准库零件**真正组装起来**：
+
+| 维度 | 迷你 HTTP 服务器（入门） | 生产化 HTTP 服务器（本篇） |
+|---|---|---|
+| 并发模型 | 一连接一线程 `spawn + detach` | 固定线程池 + 有界环形队列 **`BoundedQueue`** |
+| 过载保护 | 无限制开线程，易打爆内存/fd | `tryPush` 非阻塞拒收，秒回 **`503 Service Unavailable`** |
+| 配置管理 | 写死默认端口 `8080` | 复用 [fs-config](/stdlib/fs-config/)：`defaults` → JSON → 环境变量 |
+| 静态文件 | 无 | 路径穿越拦截 + **`resolve_beneath`** + MIME + 大小上限 |
+| 内存策略 | 栈上小 buffer | 每连接 **`ArenaAllocator`** + 请求间 `.reset(.retain_capacity)` |
+| 测试覆盖 | 仅协议层字符串单测 | 协议层单测 + **`std.http.Client` 随机端口真联调** + 优雅关闭 |
+
+好消息是：**核心解耦思想一行没变**——`config.zig` 是纯函数与配置加载，`protocol.zig` 只看 `*Io.Reader` / `*Io.Writer` 和抽象 `Io.Dir`，`server.zig` 才碰 socket 和线程。
+
+# [2. 项目结构与请求流]($heading.id("arch"))
+
+```
+http-prod/
+└── src/
+    ├── config.zig     # ServerConfig、PartialConfig 合并、safeRelativePath、mimeType
+    ├── protocol.zig   # BoundedQueue、routeRequest、handleConnection、503 常量
+    └── server.zig     # HttpServer 线程池、accept 分发、优雅关闭与 e2e 测试
+```
+
+请求流转：
+
+1. `accept` 线程拿到新 `Io.net.Stream`，调用 `srv.dispatch(stream)`；
+2. 若服务正在停止或 `BoundedQueue` 已满，**立刻写出 `503` 并关闭连接**，绝不堵死 `accept`；
+3. worker 线程从队列取出连接，用独立的 `ArenaAllocator` 处理 keep-alive 上的多个请求，每轮结束 `reset(.retain_capacity)` 复用内存块。
+
+# [3. 配置加载与静态文件路径沙箱（`config.zig`）]($heading.id("config"))
+
+把配置和静态文件路径校验放在零网络的纯模块里。注意 `safeRelativePath` 的四道防线：去掉 query/fragment、拒绝空字节与反斜杠、拒绝编码穿越（`%2e`/`%2f`/`%5c`）、逐段拒绝 `.` / `..` / 空段：
+
+```zig
+const std = @import("std");
+const Io = std.Io;
+const path = Io.Dir.path;
+
+pub const ServerConfig = struct {
+    port: u16 = 8080,
+    workers: u16 = 4,
+    queue_cap: usize = 64,
+    max_static_bytes: usize = 1024 * 1024,
+    static_root: []const u8 = "public",
+};
+
+const PartialConfig = struct {
+    port: ?u16 = null,
+    workers: ?u16 = null,
+    queue_cap: ?usize = null,
+    max_static_bytes: ?usize = null,
+    static_root: ?[]const u8 = null,
+};
+
+pub fn loadFromFile(
+    arena: std.mem.Allocator,
+    io: Io,
+    dir: Io.Dir,
+    file_path: []const u8,
+    defaults: ServerConfig,
+) !ServerConfig {
+    const raw = dir.readFileAlloc(io, file_path, arena, .limited(64 * 1024)) catch |err| switch (err) {
+        error.FileNotFound => return defaults,
+        error.StreamTooLong => return error.ConfigTooLarge,
+        else => return err,
+    };
+
+    const parsed = try std.json.parseFromSlice(PartialConfig, arena, raw, .{
+        .ignore_unknown_fields = true,
+    });
+
+    var cfg = defaults;
+    if (parsed.value.port) |v| cfg.port = v;
+    if (parsed.value.workers) |v| {
+        if (v == 0) return error.InvalidWorkers;
+        cfg.workers = v;
+    }
+    if (parsed.value.queue_cap) |v| {
+        if (v == 0) return error.InvalidQueueCap;
+        cfg.queue_cap = v;
+    }
+    if (parsed.value.max_static_bytes) |v| {
+        if (v == 0) return error.InvalidMaxBytes;
+        cfg.max_static_bytes = v;
+    }
+    if (parsed.value.static_root) |v| cfg.static_root = v;
+    return cfg;
+}
+
+pub fn safeRelativePath(target: []const u8) ?[]const u8 {
+    const end_q = std.mem.findScalar(u8, target, '?') orelse target.len;
+    const end_h = std.mem.findScalar(u8, target[0..end_q], '#') orelse end_q;
+    const clean = target[0..end_h];
+
+    if (clean.len == 0 or clean[0] != '/') return null;
+    if (std.mem.findScalar(u8, clean, 0) != null) return null;
+    if (std.mem.findScalar(u8, clean, '\\') != null) return null;
+    if (std.ascii.findIgnoreCase(clean, "%2e") != null) return null;
+    if (std.ascii.findIgnoreCase(clean, "%2f") != null) return null;
+    if (std.ascii.findIgnoreCase(clean, "%5c") != null) return null;
+
+    if (std.mem.eql(u8, clean, "/")) return "index.html";
+    const rel = clean[1..];
+    if (rel.len == 0 or rel[0] == '/') return null;
+
+    var it = std.mem.splitScalar(u8, rel, '/');
+    while (it.next()) |seg| {
+        if (seg.len == 0 or std.mem.eql(u8, seg, ".") or std.mem.eql(u8, seg, "..")) {
+            return null;
+        }
+    }
+    return rel;
+}
+
+pub fn mimeType(file_path: []const u8) []const u8 {
+    const ext = path.extension(file_path);
+    if (std.mem.eql(u8, ext, ".html") or std.mem.eql(u8, ext, ".htm")) return "text/html; charset=utf-8";
+    if (std.mem.eql(u8, ext, ".css")) return "text/css; charset=utf-8";
+    if (std.mem.eql(u8, ext, ".js")) return "application/javascript; charset=utf-8";
+    if (std.mem.eql(u8, ext, ".json")) return "application/json; charset=utf-8";
+    if (std.mem.eql(u8, ext, ".txt")) return "text/plain; charset=utf-8";
+    if (std.mem.eql(u8, ext, ".svg")) return "image/svg+xml";
+    if (std.mem.eql(u8, ext, ".png")) return "image/png";
+    return "application/octet-stream";
+}
+```
+
+> 这里让 `loadFromFile` 直接吃 `arena`，这样哪怕 JSON 里包含 `static_root` 这类字符串切片，也不用额外 `dupe` 一次就能安全返回。
+
+# [4. 有界队列背压与协议层（`protocol.zig`）]($heading.id("protocol"))
+
+相比 [数据结构篇](/stdlib/data-structures/) 里的阻塞版 `TaskQueue`，HTTP 服务更需要**非阻塞的 `tryPush`**：队列满时立刻返回 `false` 让外层回 `503`，防止 `accept` 线程被卡死；worker 侧用 `popOrClose()` 在关闭且排空后返回 `null` 自然退出：
+
+```zig
+pub fn BoundedQueue(comptime T: type) type {
+    return struct {
+        const Self = @This();
+
+        io: Io,
+        allocator: std.mem.Allocator,
+        mutex: Io.Mutex = .init,
+        not_empty: Io.Condition = .init,
+        buf: []T,
+        head: usize = 0,
+        tail: usize = 0,
+        len: usize = 0,
+        closed: bool = false,
+
+        pub fn init(io: Io, allocator: std.mem.Allocator, capacity: usize) !Self {
+            if (capacity == 0) return error.InvalidCapacity;
+            return .{ .io = io, .allocator = allocator, .buf = try allocator.alloc(T, capacity) };
+        }
+
+        pub fn deinit(self: *Self) void {
+            self.allocator.free(self.buf);
+            self.* = undefined;
+        }
+
+        pub fn tryPush(self: *Self, item: T) bool {
+            self.mutex.lockUncancelable(self.io);
+            defer self.mutex.unlock(self.io);
+            if (self.closed or self.len == self.buf.len) return false;
+
+            self.buf[self.tail] = item;
+            self.tail = (self.tail + 1) % self.buf.len;
+            self.len += 1;
+            self.not_empty.signal(self.io);
+            return true;
+        }
+
+        pub fn popOrClose(self: *Self) ?T {
+            self.mutex.lockUncancelable(self.io);
+            defer self.mutex.unlock(self.io);
+
+            while (self.len == 0 and !self.closed) {
+                self.not_empty.waitUncancelable(self.io, &self.mutex);
+            }
+            if (self.len == 0 and self.closed) return null;
+
+            const item = self.buf[self.head];
+            self.head = (self.head + 1) % self.buf.len;
+            self.len -= 1;
+            return item;
+        }
+
+        pub fn close(self: *Self) void {
+            self.mutex.lockUncancelable(self.io);
+            self.closed = true;
+            self.not_empty.broadcast(self.io);
+            self.mutex.unlock(self.io);
+        }
+    };
+}
+```
+
+协议层在打开静态文件时加上 **`.resolve_beneath = true`** 与路径校验构成双保险，并用 `allocRemaining(arena, .limited(max_static_bytes))` 封顶响应体大小：
+
+```zig
+const file = dir.openFile(io, rel, .{ .resolve_beneath = true }) catch |err| switch (err) {
+    error.FileNotFound, error.IsDir => return .{ .status = .not_found, .body = "not found\n" },
+    error.AccessDenied => return .{ .status = .forbidden, .body = "forbidden\n" },
+    else => return .{ .status = .internal_server_error, .body = "read failed\n" },
+};
+defer file.close(io);
+
+var rbuf: [4096]u8 = undefined;
+var fr = file.reader(io, &rbuf);
+const body = fr.interface.allocRemaining(arena, .limited(max_static_bytes)) catch |err| switch (err) {
+    error.StreamTooLong => return .{ .status = .payload_too_large, .body = "file too large\n" },
+    else => return .{ .status = .internal_server_error, .body = "read failed\n" },
+};
+```
+
+每连接循环里把 `ArenaAllocator` 放在 `while` 外面，每处理完一个请求就 `defer _ = req_arena.reset(.retain_capacity)`，兼顾零泄漏和少系统调用：
+
+```zig
+pub fn handleConnection(
+    base_gpa: std.mem.Allocator,
+    io: Io,
+    static_dir: ?Io.Dir,
+    max_static_bytes: usize,
+    reader: *Io.Reader,
+    writer: *Io.Writer,
+) !void {
+    var server = http.Server.init(reader, writer);
+    var req_arena: std.heap.ArenaAllocator = .init(base_gpa);
+    defer req_arena.deinit();
+
+    while (true) {
+        defer _ = req_arena.reset(.retain_capacity);
+
+        var req = server.receiveHead() catch |err| switch (err) {
+            error.HttpConnectionClosing => return,
+            else => return err,
+        };
+
+        const resp = routeRequest(
+            req_arena.allocator(),
+            io,
+            static_dir,
+            max_static_bytes,
+            req.head.method,
+            req.head.target,
+        );
+
+        const headers = [_]http.Header{
+            .{ .name = "content-type", .value = resp.content_type },
+            .{ .name = "x-content-type-options", .value = "nosniff" },
+        };
+        try req.respond(resp.body, .{
+            .status = resp.status,
+            .extra_headers = &headers,
+        });
+
+        if (!req.head.keep_alive) return;
+    }
+}
+```
+
+> 响应头里顺手带了 `x-content-type-options: nosniff`，防止浏览器把文本或上传内容误判成可执行脚本。
+
+# [5. 线程池分发、503 拒收与优雅关闭（`server.zig`）]($heading.id("server"))
+
+`dispatch` 用 `stream.writer` 写出 `503` 后务必 `flush()` 再 `close(io)`（`Io.net.Stream` 上没有直接的 `writeAll` 方法）：
+
+```zig
+pub const ServiceUnavailableResponse =
+    "HTTP/1.1 503 Service Unavailable\r\n" ++
+    "content-type: text/plain; charset=utf-8\r\n" ++
+    "content-length: 12\r\n" ++
+    "connection: close\r\n\r\n" ++
+    "server busy\n";
+
+pub fn dispatch(self: *HttpServer, stream: Io.net.Stream) void {
+    if (self.stopping.load(.acquire) or !self.queue.tryPush(stream)) {
+        var wbuf: [256]u8 = undefined;
+        var sw = stream.writer(self.io, &wbuf);
+        sw.interface.writeAll(protocol.ServiceUnavailableResponse) catch {};
+        sw.interface.flush() catch {};
+        stream.close(self.io);
+    }
+}
+
+pub fn shutdown(self: *HttpServer) void {
+    self.stopping.store(true, .release);
+    self.queue.close();
+    for (self.workers.items) |t| t.join();
+    self.workers.clearRetainingCapacity();
+}
+```
+
+# [6. 端到端测试：`std.http.Client` + 随机端口 `0`]($heading.id("e2e"))
+
+单测端口绑定 `127.0.0.1:0` 让内核自动挑空闲端口，再用 `listener.socket.address.getPort()` 读回真实端口号，CI 并行跑也不会撞端口：
+
+```zig
+var addr = try Io.net.IpAddress.parseIp4("127.0.0.1", 0);
+var listener = try addr.listen(io, .{ .reuse_address = true });
+defer listener.deinit(io);
+const port = listener.socket.address.getPort();
+
+// ... 启动 HttpServer worker 与接收 2 个连接的 accept 线程 ...
+
+var client: std.http.Client = .{ .allocator = gpa, .io = io };
+defer client.deinit();
+
+var url_buf: [128]u8 = undefined;
+const url_health = try std.mem.print(&url_buf, "http://127.0.0.1:{d}/health", .{port});
+var body_aw: Io.Writer.Allocating = .init(gpa);
+defer body_aw.deinit();
+
+const res1 = try client.fetch(.{
+    .location = .{ .url = url_health },
+    .keep_alive = false, // 防止连接池复用导致等待第 2 次 accept 的测试线程挂死
+    .response_writer = &body_aw.writer,
+});
+try std.testing.expectEqual(std.http.Status.ok, res1.status);
+try std.testing.expectEqualStrings("ok\n", body_aw.written());
+```
+
+# [7. 踩坑预警]($heading.id("pitfalls"))
+
+1. **端到端测试被 keep-alive 卡死**：`std.http.Client.fetch` 默认会复用 HTTP/1.1 连接；如果测试服务端固定 `accept` N 次，客户端没设 `.keep_alive = false` 就会永远等不到第 2 个连接。
+2. **`Io.net.Stream` 没有 `writeAll`**：回写原始 503 响应时先包装成 `stream.writer(io, &wbuf)`，写完记得 `flush()` 再 `close()`。
+3. **只拦 `..` 不够**：Windows 分隔符 `\`、百分号编码 `%2e%2e`、空字节 `\x00` 都要在校验层拦掉，再叠加上 `.resolve_beneath = true`。
+4. **队列满别阻塞 `accept`**：如果用阻塞 `push`，慢请求会把整个端口积压队列拖死，客户端连 503 都收不到。
+5. **优雅关闭顺序**：先设 `stopping = true` → `queue.close()` 广播唤醒所有 worker → 全部 `join()` → 最后再释放队列内存和监听句柄。
