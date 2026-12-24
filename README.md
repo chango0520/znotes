@@ -23,6 +23,8 @@ content/
   syntax.smd                  # 《Zig 语法速查》
   # 按主题分组的子目录（每个子目录需放一个 index.smd）：
   stdlib/                     # 标准库实战
+  advanced/                   # 工程化与进阶（build.zig / comptime）
+  projects/                   # 项目实战（minigrep / tcp-echo / http-server）
 layouts/
   templates/base.shtml        # 公共骨架（顶栏 / 侧边栏 / 主题切换）
   home.shtml                  # 首页布局（含动态生成的官方文档链接）
@@ -64,7 +66,7 @@ assets/
    ---
    ```
 
-   - `.date` 同时决定侧边栏/上一篇下一篇排序和文末 `Last updated`，改文章时把它改成最新时间即可。
+   - `.date` 同时决定侧边栏/卡片排序和文末 `Last updated`（Zine 默认按 `.date` **倒序**排列，越新越靠前；`doc.shtml` 的上一篇/下一篇已对齐侧边栏阅读顺序）。
    - 默认继承 `zine.ziggy` 中的 `.custom.zig_version`；只有需要固定旧版本时才在单页覆盖。
 
 3. 调整标题与锚点：SuperMD 下建议正文主章节从 `#` 开始，并加 `$heading.id` 供目录跳转（配合 `zine.ziggy` 中的 `.headings_h2 = true`）：

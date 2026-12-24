@@ -42,13 +42,13 @@
         <footer class="doc-foot">
             <ctx :if="$page.hasPrev().or($page.hasNext())">
                 <nav class="pager">
-                    <ctx :if="$page.prevPage?()">
+                    <ctx :if="$page.nextPage?()">
                         <a class="pager-link prev" href="$if.link()">
                             <span class="pager-label">← 上一篇</span>
                             <span class="pager-title" :text="$if.title"></span>
                         </a>
                     </ctx>
-                    <ctx :if="$page.nextPage?()">
+                    <ctx :if="$page.prevPage?()">
                         <a class="pager-link next" href="$if.link()">
                             <span class="pager-label">下一篇 →</span>
                             <span class="pager-title" :text="$if.title"></span>

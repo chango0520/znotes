@@ -1,7 +1,7 @@
 ---
 .title = "build.zig 专题：架构、依赖与 C 互操作",
 .description = "从项目骨架、多模块拆分、外部包管理到 C 库混编与进阶工程实践的完整指南。",
-.date = .date("2026-12-22T18:40:00"),
+.date = .date("2026-12-24T18:42:00"),
 .layout = "doc.shtml",
 ---
 
@@ -111,7 +111,7 @@ pub fn main(init: std.process.Init) !void {
 }
 ```
 
-> 运行时自定义选项：`zig build -Dname=znotes -Doptimize=ReleaseFast run -- hello`。
+> 运行时自定义选项：`zig build -Dname=znotes -Doptimize=fast run -- hello`。
 
 # [4. 引入外部 Zig 包（`build.zig.zon`）]($heading.id("deps"))
 
@@ -166,9 +166,9 @@ const foo_dep = b.dependency("foo", .{
 });
 exe_mod.addImport("foo", foo_dep.module("foo"));
 
-// 懒加载依赖：没用到时 zig 不会下载它
+// 懒加载依赖：没用到时 zig 不会下载它（0.17 起推荐 dependencyLazy，替代旧名 lazyDependency）
 if (target.result.os.tag == .windows) {
-    if (b.lazyDependency("win_only", .{
+    if (b.dependencyLazy("win_only", .{
         .target = target,
         .optimize = optimize,
     })) |win_dep| {
@@ -221,7 +221,7 @@ exe_mod.addImport("c", t.mod);
 1. **导出库而不只是 exe**：如果你写的是可复用组件，用 `b.addModule("my_lib", .{ ... })` 暴露命名模块（供别人 `dep.module("my_lib")`），同时配一个 `b.addLibrary(.{ .linkage = .static, .name = "my_lib", .root_module = ... })` 给 C/其他语言链接。
 2. **交叉编译一条命令**：
    ```sh
-   zig build -Dtarget=aarch64-linux-musl -Doptimize=ReleaseSmall
+   zig build -Dtarget=aarch64-linux-musl -Doptimize=small
    ```
    纯 Zig 代码和自带 C 源码的项目，连 Docker 都不用就能打跨平台二进制。
 3. **开发期增量监听**：

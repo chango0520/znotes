@@ -1,20 +1,20 @@
 ---
 .title = "容器、字符串与 JSON 实战",
 .description = "非托管 ArrayList、StringHashMap 生命周期、std.mem 切片与 std.json 解析序列化。",
-.date = .date("2026-12-22T18:30:00"),
+.date = .date("2026-12-24T18:55:00"),
 .layout = "doc.shtml",
 ---
 
 > 本篇所有测试用例均已通过 `zig test` 验证（对应版本见标题徽章）。
 
-# [1. `ArrayList`：0.17 默认非托管写法]($heading.id("arraylist"))
+# [1. `ArrayList`：默认非托管写法]($heading.id("arraylist"))
 
-旧教程里常见的 `ArrayList(T).init(gpa)` 已经过时了。Zig 0.17 默认把 `ArrayList` 做成**非托管（unmanaged）**——结构体里不再存 `allocator` 字段，既省一个指针大小，又避免每个容器都背着一份分配器。
+旧教程里常见的 `ArrayList(T).init(gpa)` 已经过时了。Zig **从 0.15 起**默认把 `ArrayList` 做成**非托管（unmanaged）**——结构体里不再存 `allocator` 字段，既省一个指针大小，又避免每个容器都背着一份分配器。
 
 ```zig
 const std = @import("std");
 
-test "ArrayList unmanaged style in 0.17" {
+test "ArrayList unmanaged style" {
     const gpa = std.testing.allocator;
 
     var list: std.ArrayList(i32) = .empty;
@@ -37,12 +37,12 @@ test "ArrayList unmanaged style in 0.17" {
 test "StringHashMap vs AutoHashMap" {
     const gpa = std.testing.allocator;
 
-    var map: std.StringHashMap(u32) = .init(gpa);
-    defer map.deinit();
-
-    // 若 key 来自临时缓冲/文件按行读取，必须先 dupe 确保生命周期覆盖 map
+    // 若 key 来自临时缓冲/文件按行读取，必须先 dupe，且让 key 活得比 map 更久（LIFO 逆序释放）
     const key = try gpa.dupe(u8, "zig");
     defer gpa.free(key);
+
+    var map: std.StringHashMap(u32) = .init(gpa);
+    defer map.deinit();
     try map.put(key, 17);
 
     // 高频“查不到就插入并修改”推荐 getOrPut，只做一次哈希
@@ -114,7 +114,7 @@ test "std.json parse and stringify" {
     var aw: std.Io.Writer.Allocating = .init(gpa);
     defer aw.deinit();
     try std.json.Stringify.value(parsed.value, .{}, &aw.writer);
-    try std.testing.expect(std.mem.indexOf(u8, aw.written(), "\"port\":1990") != null);
+    try std.testing.expect(std.mem.find(u8, aw.written(), "\"port\":1990") != null);
 }
 ```
 

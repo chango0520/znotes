@@ -1,7 +1,7 @@
 ---
 .title = "迷你 HTTP 服务器：请求解析、路由与协议层单测",
 .description = "用 std.http.Server 处理 HTTP/1.1 请求，拆出可内存单测的协议层，再接到真实 TCP 监听上。",
-.date = .date("2026-12-24T19:10:00"),
+.date = .date("2026-12-24T18:31:00"),
 .layout = "doc.shtml",
 ---
 
@@ -98,7 +98,7 @@ pub fn route(method: http.Method, target: []const u8, body_buf: []u8) !Response 
         if (std.mem.findScalar(u8, name, '/') != null) {
             return .{ .status = .not_found, .body = "not found\n" };
         }
-        const body = try std.fmt.bufPrint(body_buf, "hello, {s}\n", .{name});
+        const body = try std.mem.print(body_buf, "hello, {s}\n", .{name});
         return .{ .body = body };
     }
     return .{ .status = .not_found, .body = "not found\n" };
@@ -138,7 +138,7 @@ pub fn handleConnection(reader: *Io.Reader, writer: *Io.Writer) !void {
 - **`body_buf` 的生命周期**：`route` 返回的 `body` 可能指向这个栈缓冲区，必须在 `req.respond` 用它发送完之前一直有效；当前写法在同一个 `while` 迭代内完成发送，正好安全。
 - **`HEAD` 自动处理**：`std.http.Server.Request.respond` 会在 `HEAD` 请求时自动省略 body，但仍发送正确的 `content-length`，所以路由层不用写特判。
 - **keep-alive**：默认按 `req.head.keep_alive` 决定是否继续循环；固定输入流读完后 `receiveHead` 返回 `error.HttpConnectionClosing`，正常退出。
-- **错误映射**：名太长时 `bufPrint` 返回 `error.NoSpaceLeft`，这里显式映射成 `414 URI Too Long`。
+- **错误映射**：名太长时 `std.mem.print` 返回 `error.NoSpaceLeft`，这里显式映射成 `414 URI Too Long`。
 
 # [5. 传输层与入口（server.zig / main.zig）]($heading.id("server"))
 
@@ -189,7 +189,6 @@ pub fn runServer(io: Io, port: u16) !void {
 ```zig
 // src/main.zig
 const std = @import("std");
-const Io = std.Io;
 const server = @import("server.zig");
 
 pub fn main(init: std.process.Init) !void {
@@ -238,12 +237,12 @@ test "handleConnection supports keep-alive and HEAD" {
 
     try handleConnection(&reader, &aw.writer);
     const out = aw.written();
-    try std.testing.expect(std.mem.indexOf(u8, out, "HTTP/1.1 200 OK\r\n") != null);
-    try std.testing.expect(std.mem.indexOf(u8, out, "content-length: 3\r\n") != null);
-    try std.testing.expect(std.mem.indexOf(u8, out, "\r\n\r\nok\n") != null);
-    try std.testing.expect(std.mem.indexOf(u8, out, "content-length: 16\r\n") != null);
-    try std.testing.expect(std.mem.indexOf(u8, out, "Zig HTTP server\n") == null);
-    try std.testing.expect(std.mem.indexOf(u8, out, "connection: close\r\n") != null);
+    try std.testing.expect(std.mem.find(u8, out, "HTTP/1.1 200 OK\r\n") != null);
+    try std.testing.expect(std.mem.find(u8, out, "content-length: 3\r\n") != null);
+    try std.testing.expect(std.mem.find(u8, out, "\r\n\r\nok\n") != null);
+    try std.testing.expect(std.mem.find(u8, out, "content-length: 16\r\n") != null);
+    try std.testing.expect(std.mem.find(u8, out, "Zig HTTP server\n") == null);
+    try std.testing.expect(std.mem.find(u8, out, "connection: close\r\n") != null);
 }
 ```
 

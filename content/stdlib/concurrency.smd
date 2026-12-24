@@ -1,17 +1,17 @@
 ---
 .title = "并发实战：线程、锁、条件变量与线程池",
 .description = "从 std.Thread 到 Io.Mutex/Condition，再到可复用的固定线程池；把并发原语和真实任务调度串起来。",
-.date = .date("2026-12-24T18:10:00"),
+.date = .date("2026-12-24T18:52:00"),
 .layout = "doc.shtml",
 ---
 
 > 本篇所有测试用例均已通过 `zig test` 验证（对应版本见标题徽章）。默认上下文：`const std = @import("std"); const Io = std.Io;`。
 
-# [1. 先看清 0.17 的并发工具箱]($heading.id("overview"))
+# [1. 先看清并发工具箱]($heading.id("overview"))
 
-Zig 0.17 把可能阻塞的操作统一收进了 `std.Io`，**同步原语也跟着搬了家**：现在用的是 `Io.Mutex`、`Io.Condition`、`Io.Semaphore`、`Io.RwLock`，不再从 `std.Thread` 下面找 `Mutex`。并且它们的 `lock` / `wait` / `unlock` 都需要显式传入 `io`：
+Zig 从 0.16 起把可能阻塞的操作统一收进了 `std.Io`，**同步原语也跟着搬了家**：现在用的是 `Io.Mutex`、`Io.Condition`、`Io.Semaphore`、`Io.RwLock`，不再从 `std.Thread` 下面找 `Mutex`。并且它们的 `lock` / `wait` / `unlock` 都需要显式传入 `io`：
 
-| 需求 | 0.17 API | 关键点 |
+| 需求 | 推荐 API | 关键点 |
 |---|---|---|
 | 创建线程 | `std.Thread.spawn` | 返回 `Thread`，必须 `join()` 或 `detach()` |
 | 无锁计数/标志 | `std.atomic.Value(T)` | `load` / `store` / `fetchAdd` / `cmpxchg` 都带内存序 |
@@ -155,6 +155,7 @@ pub const ThreadPool = struct {
 
     pub fn start(pool: *ThreadPool, count: usize) !void {
         if (count == 0) return error.InvalidWorkerCount;
+        if (pool.workers.items.len != 0 or pool.closed) return error.InvalidState;
         try pool.workers.ensureTotalCapacity(pool.allocator, count);
 
         errdefer {

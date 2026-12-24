@@ -1,7 +1,7 @@
 ---
 .title = "minigrep：CLI 分层与可测试架构",
 .description = "亲手做一个命令行文本搜索小工具，学会把参数解析、搜索逻辑和文件 I/O 拆开，让核心代码不用碰磁盘就能跑单测。",
-.date = .date("2026-12-22T19:10:00"),
+.date = .date("2026-12-24T18:33:00"),
 .layout = "doc.shtml",
 ---
 
@@ -21,11 +21,11 @@ zig build run -- zig README.md
 zig build run -- -i zig README.md
 ```
 
-假设 `a.txt` 里有三行内容（`Hello Zig`、`hello rust`、`ZIG 0.17`），执行 `-i zig a.txt` 会输出：
+假设 `a.txt` 里有三行内容（`Hello Zig`、`hello rust`、`ZIG lang`），执行 `-i zig a.txt` 会输出：
 
 ```
 1: Hello Zig
-3: ZIG 0.17
+3: ZIG lang
 ```
 
 # [2. 提前看一眼用到的标准库 API]($heading.id("apis"))
@@ -36,12 +36,12 @@ zig build run -- -i zig README.md
 |---|---|---|
 | `init.minimal.args.toSlice` | [语法速查](/syntax/) | 拿到命令行参数切片 |
 | `Io.Dir.cwd().openFile` / `file.reader` / `takeDelimiter` | [std.Io](/stdlib/io/) | 打开文件、建缓冲读取器、按行读取 |
-| `Io.File.stdout().writer` / `flush` | [std.Io](/stdlib/io/) | 带缓冲地往终端 stdout 打印 |
+| `Io.File.stdout().writerStreaming` / `flush` | [std.Io](/stdlib/io/) | 带缓冲地往终端 stdout 打印 |
 | `Io.Writer.Allocating` | [std.Io](/stdlib/io/) | 内存里的动态输出流（单测里用来“接住”输出） |
-| `std.mem.eql` / `std.mem.indexOf` | [容器与字符串](/stdlib/containers/) | 判断字符串相等、查找子串位置 |
+| `std.mem.eql` / `std.mem.find` | [容器与字符串](/stdlib/containers/) | 判断字符串相等、查找子串位置 |
 | **`Io.Reader.fixed`** | **本篇新面孔** | 和 `Io.Writer.fixed` 刚好相反，把一段内存字符串包装成只读流 `*Io.Reader`，单测神器 |
-| **`std.ascii.eqlIgnoreCase`** | **本篇新面孔** | 忽略 ASCII 大小写比较两个字符串是否相等 |
-| **`std.testing.expect*`** | 简述 | 单元测试断言：`expectEqual` 比数值，`expectEqualStrings` 比字符串，`expectError` 断言应该报错 |
+| **`std.ascii.findIgnoreCase`** | **本篇新面孔** | 忽略 ASCII 大小写查找子串（0.17 起替代已移除的 `indexOfIgnoreCase`） |
+| `std.testing.expect*` | [测试进阶](/stdlib/testing/) | 单元测试断言：`expectEqual` 比数值，`expectEqualStrings` 比字符串，`expectError` 断言应该报错 |
 
 # [3. 为什么要分层，而不是全写进 `main.zig`？]($heading.id("arch"))
 
@@ -105,30 +105,18 @@ pub fn parseArgs(args: []const []const u8) ParseError!Config {
 
 # [5. 第二层：核心搜索逻辑（`search.zig`）]($heading.id("search"))
 
-先解决一个实际小问题：Zig 标准库的 `std.ascii` 里**没有**现成的 `indexOfIgnoreCase`，但提供了 `std.ascii.eqlIgnoreCase`。所以我们自己写一个滑动窗口的 `containsIgnoreCase`——代码只有几行，逻辑一眼能看懂。
-
-然后再看 `runSearch`：它接收的不是文件路径，也不是 `Io.File`，而是抽象的 `*Io.Reader` 和 `*Io.Writer`。只要能按行读、能往里写，不管是文件、管道还是内存，它都能干活。
+好消息是标准库直接提供了 `std.ascii.findIgnoreCase`（0.17 起替代了已移除的 `indexOfIgnoreCase`），区分大小写则用 `std.mem.find`。再看 `runSearch`：它接收的不是文件路径，也不是 `Io.File`，而是抽象的 `*Io.Reader` 和 `*Io.Writer`。只要能按行读、能往里写，不管是文件、管道还是内存，它都能干活。
 
 ```zig
 const std = @import("std");
 const Io = std.Io;
 
-/// 纯函数：大小写不敏感子串查找
-fn containsIgnoreCase(haystack: []const u8, needle: []const u8) bool {
-    if (needle.len == 0) return true;
-    if (needle.len > haystack.len) return false;
-    for (0..haystack.len - needle.len + 1) |i| {
-        if (std.ascii.eqlIgnoreCase(haystack[i..][0..needle.len], needle)) return true;
-    }
-    return false;
-}
-
 /// 纯函数：单行匹配逻辑
 pub fn lineMatches(line: []const u8, query: []const u8, ignore_case: bool) bool {
     if (ignore_case) {
-        return containsIgnoreCase(line, query);
+        return std.ascii.findIgnoreCase(line, query) != null;
     }
-    return std.mem.indexOf(u8, line, query) != null;
+    return std.mem.find(u8, line, query) != null;
 }
 
 /// 核心业务：只依赖抽象 *Io.Reader / *Io.Writer，不绑死文件或 stdout
@@ -146,13 +134,18 @@ pub fn runSearch(reader: *Io.Reader, writer: *Io.Writer, query: []const u8, igno
 }
 ```
 
-> 小提醒：切片写成 `haystack[i..][0..needle.len]` 而不是 `haystack[i .. i + needle.len]`，可以避免某些边界下发生整数加法溢出，这也是 Zig 社区很推荐的习惯写法。
+> 小提醒：`std.ascii.findIgnoreCase` 只针对 ASCII 字节（0–127）忽略大小写；若需要自己做滑动窗口切片，推荐写成 `haystack[i..][0..needle.len]` 而不是 `haystack[i .. i + needle.len]`，避免潜在整数加法溢出。
 
 # [6. 第三层：薄入口（`main.zig`）]($heading.id("main"))
 
-前面两层写好后，`main.zig` 就只剩“接线”工作了——申请资源、配好 `defer` 释放、调用核心函数。整个文件不到 20 行，读起来毫无压力：
+前面两层写好后，`main.zig` 就只剩“接线”工作了——申请资源、配好 `defer` 释放、调用核心函数。整个文件不到 25 行，读起来毫无压力：
 
 ```zig
+const std = @import("std");
+const Io = std.Io;
+const config = @import("config.zig");
+const search = @import("search.zig");
+
 pub fn main(init: std.process.Init) !void {
     const io = init.io;
     const args = try init.minimal.args.toSlice(init.arena.allocator());
@@ -165,14 +158,14 @@ pub fn main(init: std.process.Init) !void {
     var fr = file.reader(io, &rbuf);
 
     var wbuf: [4096]u8 = undefined;
-    var fw = Io.File.stdout().writer(io, &wbuf);
+    var fw = Io.File.stdout().writerStreaming(io, &wbuf);
     defer fw.interface.flush() catch {};
 
     _ = try search.runSearch(&fr.interface, &fw.interface, cfg.query, cfg.ignore_case);
 }
 ```
 
-如果哪天你想给 `minigrep` 加上“支持从管道 `stdin` 读取”的功能，根本不用碰 `search.zig`——只需要在 `main.zig` 里把 `Io.File.stdin().reader(io, &rbuf)` 传进同一个 `runSearch` 就行。
+如果哪天你想给 `minigrep` 加上“支持从管道 `stdin` 读取”的功能，根本不用碰 `search.zig`——只需要在 `main.zig` 里把 `Io.File.stdin().readerStreaming(io, &rbuf)` 传进同一个 `runSearch` 就行。
 
 # [7. 单元测试：零磁盘 I/O 秒跑验证]($heading.id("tests"))
 
@@ -191,14 +184,14 @@ test "parseArgs basic and -i flag" {
 }
 
 test "runSearch decoupled with in-memory reader/writer" {
-    const input = "Hello Zig\nhello rust\nZIG 0.17\n";
+    const input = "Hello Zig\nhello rust\nZIG lang\n";
     var r = Io.Reader.fixed(input);
     var aw: Io.Writer.Allocating = .init(std.testing.allocator);
     defer aw.deinit();
 
     const hits = try runSearch(&r, &aw.writer, "zig", true);
     try std.testing.expectEqual(@as(usize, 2), hits);
-    try std.testing.expectEqualStrings("1: Hello Zig\n3: ZIG 0.17\n", aw.written());
+    try std.testing.expectEqualStrings("1: Hello Zig\n3: ZIG lang\n", aw.written());
 }
 ```
 

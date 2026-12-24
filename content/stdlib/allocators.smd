@@ -1,11 +1,11 @@
 ---
 .title = "分配器实战：选型、生命周期与防泄漏",
-.description = "分清 DebugAllocator、ArenaAllocator、FixedBufferAllocator 的使用场景与所有权惯例。",
-.date = .date("2026-12-22T18:20:00"),
+.description = "分清 SafeAllocator、ArenaAllocator、FixedBufferAllocator 与 BufferFirstAllocator 的使用场景与所有权惯例。",
+.date = .date("2026-12-24T18:57:00"),
 .layout = "doc.shtml",
 ---
 
-> 本篇所有测试用例均已通过 `zig test` 验证（对应版本见标题徽章）。
+> 本篇示例按当前稳定版推荐 API 编写（具体版本见标题徽章）。
 
 # [1. 核心原则：选对分配器比抠细节更重要]($heading.id("overview"))
 
@@ -13,23 +13,25 @@ Zig 没有 GC，但也不是让你到处手写 `malloc/free`——它的解法�
 
 | 分配器 | 什么时候用 | 怎么释放 |
 |---|---|---|
-| `init.gpa` / `DebugAllocator` | 生命周期不整齐、长期存活的数据；调试查泄漏 | 每次 `alloc`/`create` 配对 `free`/`destroy` |
+| `init.gpa` / `SafeAllocator` | 生命周期不整齐、长期存活的数据；调试查泄漏 | 每次 `alloc`/`create` 配对 `free`/`destroy` |
 | `ArenaAllocator` | **一批对象同生共死**（一次 HTTP 请求、解析一棵 AST） | 结束时一个 `arena.deinit()` 全清 |
 | `FixedBufferAllocator` | 栈上/静态小缓冲，热路径或嵌入式零系统调用 | 无需逐个释放（丢弃栈帧即可） |
+| `BufferFirstAllocator` | 优先用栈缓冲，不够时自动回退到堆分配器 | 仍需按回退分配器规则 `free` 或整体清理 |
 | `std.testing.allocator` | 单元测试专用，自带泄漏检测 | 测完自动报泄漏并让测试失败 |
 
-# [2. `DebugAllocator`：开发期抓泄漏神器]($heading.id("debug"))
+# [2. `SafeAllocator`：开发期抓泄漏神器]($heading.id("safe"))
 
-在 `main(init: std.process.Init)` 里直接拿 `init.gpa` 就行；写独立模块或测试时可以自己建：
+在 `main(init: std.process.Init)` 里直接拿 `init.gpa` 就行（Debug / ReleaseSafe 下它本身就是 `SafeAllocator`，退出时自动检查泄漏）；写独立模块或需要拿到泄漏计数时，可以自己建一个：
 
 ```zig
 const std = @import("std");
 
-test "DebugAllocator leak check" {
-    var da: std.heap.DebugAllocator(.{}) = .init;
-    // deinit() 返回 .ok 或 .leak，调试期直接断言
-    defer std.debug.assert(da.deinit() == .ok);
-    const a = da.allocator();
+test "SafeAllocator leak check" {
+    // 0.17 起用 SafeAllocator 替代 DebugAllocator（不再是泛型，显式传 backing allocator）
+    var safe: std.heap.SafeAllocator = .init(std.heap.page_allocator, .{});
+    // deinit() 返回泄漏数量（usize），不再是 .ok / .leak 枚举
+    defer std.debug.assert(safe.deinit() == 0);
+    const a = safe.allocator();
 
     const buf = try a.alloc(u32, 4);
     defer a.free(buf);
@@ -37,6 +39,8 @@ test "DebugAllocator leak check" {
     try std.testing.expectEqual(@as(u32, 99), buf[0]);
 }
 ```
+
+> **版本变更提示**：Zig 0.17 起 `std.heap.DebugAllocator` 已被标记弃用（更早版本叫 `GeneralPurposeAllocator`），推荐统一改用 `std.heap.SafeAllocator`；且它始终是线程安全的，仅适合开发调试查错（性能较低，不复用已释放内存），上线用 `init.gpa` 自动切换即可。
 
 # [3. `ArenaAllocator`：一把梭释放的快乐]($heading.id("arena"))
 
@@ -48,8 +52,9 @@ test "ArenaAllocator batch free" {
     defer arena.deinit(); // 一次释放期间所有申请
     const a = arena.allocator();
 
-    const s1 = try std.fmt.allocPrint(a, "user-{d}", .{1});
-    const s2 = try std.fmt.allocPrint(a, "user-{d}", .{2});
+    // 0.17 起推荐直接调分配器的 print 方法，替代旧的 std.fmt.allocPrint
+    const s1 = try a.print("user-{d}", .{1});
+    const s2 = try a.print("user-{d}", .{2});
     try std.testing.expectEqualStrings("user-1", s1);
     try std.testing.expectEqualStrings("user-2", s2);
 
@@ -60,7 +65,7 @@ test "ArenaAllocator batch free" {
 
 > 在 `main(init)` 中已经内置了一个进程级 `init.arena.allocator()`，整个程序退出时由 OS 回收，**不要手动对它调 `deinit()`**。
 
-# [4. `FixedBufferAllocator`：零堆分配]($heading.id("fba"))
+# [4. `FixedBufferAllocator` 与 `BufferFirstAllocator`]($heading.id("fba"))
 
 性能热点或明确知道上限的小场景，直接在栈上开数组托管：
 
@@ -79,22 +84,36 @@ test "FixedBufferAllocator no heap" {
 }
 ```
 
+如果“大多数情况栈上放得下，偶尔超长允许回退到堆”，用 Zig 0.17 新增的 `BufferFirstAllocator`（取代已移除的 `stackFallback`）：
+
+```zig
+test "BufferFirstAllocator stack then heap" {
+    var stack_buf: [64]u8 = undefined;
+    var bfa: std.heap.BufferFirstAllocator = .init(&stack_buf, std.testing.allocator);
+    const a = bfa.allocator();
+
+    const small = try a.alloc(u8, 16);
+    defer a.free(small);
+    try std.testing.expectEqual(@as(usize, 16), small.len);
+}
+```
+
 # [5. 所有权惯例与踩坑]($heading.id("ownership"))
 
 ```zig
 // 惯例：返回值拥有堆内存时，函数名带上 Alloc 后缀，提醒调用方负责 free
-fn makeGreeting(gpa: std.mem.Allocator, name: []const u8) ![]u8 {
-    return std.fmt.allocPrint(gpa, "hi, {s}!", .{name});
+fn makeGreetingAlloc(gpa: std.mem.Allocator, name: []const u8) ![]u8 {
+    return gpa.print("hi, {s}!", .{name});
 }
 
 test "ownership convention" {
     const gpa = std.testing.allocator;
-    const msg = try makeGreeting(gpa, "zig");
+    const msg = try makeGreetingAlloc(gpa, "zig");
     defer gpa.free(msg);
     try std.testing.expectEqualStrings("hi, zig!", msg);
 }
 ```
 
-1. **别返回指向局部变量/栈 buffer 的切片**：函数一返回就悬垂（UB），要返回字符串就传 `gpa` 并 `dupe` 或 `allocPrint`。
+1. **别返回指向局部变量/栈 buffer 的切片**：函数一返回就悬垂（UB），要返回字符串就传 `gpa` 并 `dupe` 或 `gpa.print`。
 2. **谁分配谁释放**：`ArrayList` / `StringHashMap` 这类容器**不会替你释放元素里嵌套的堆切片**，除非你明确用 Arena 兜底或自己遍历 `free`。
 3. **`std.process.exit()` 不跑 `defer`**：正常返回（`return` 或错误传播）才会触发 `defer` 和泄漏检测。

@@ -1,7 +1,7 @@
 ---
-.title = "错误处理、资源管理与日志：写出不会泄漏失败的代码",
+.title = "错误处理、资源管理与日志：让失败不泄漏资源",
 .description = "错误集设计、try/catch/switch、defer/errdefer、std.log 作用域日志与 CLI 退出码，一次理清。",
-.date = .date("2026-12-24T18:20:00"),
+.date = .date("2026-12-24T18:58:00"),
 .layout = "doc.shtml",
 ---
 
@@ -76,7 +76,7 @@ test "handling result with if-else and catch fallback" {
     if (parseConfig(&.{ "demo", "9000" })) |cfg| {
         try std.testing.expectEqual(@as(u16, 9000), cfg.port);
     } else |err| {
-        std.debug.print("unexpected: {s}\n", .{@errorName(err)});
+        std.debug.print("unexpected: {t}\n", .{err});
         return err;
     }
 }
@@ -144,11 +144,10 @@ pub const std_options: std.Options = .{
     },
 };
 
-fn run() !void {
+pub fn main() void {
     log.debug("loading config", .{});
     log.info("config loaded", .{});
     log.warn("using default port", .{});
-    return error.DemoFailure;
 }
 ```
 
@@ -179,12 +178,12 @@ fn run(io: Io) !void {
     return error.DemoFailure;
 }
 
-pub fn main(init: std.process.Init) !void {
+pub fn main(init: std.process.Init) void {
     const io = init.io;
     run(io) catch |err| {
         var buf: [256]u8 = undefined;
-        var ew = Io.File.stderr().writer(io, &buf);
-        ew.interface.print("fatal: {s}\n", .{@errorName(err)}) catch {};
+        var ew = Io.File.stderr().writerStreaming(io, &buf);
+        ew.interface.print("fatal: {t}\n", .{err}) catch {};
         ew.interface.flush() catch {};
         std.process.exit(1);
     };

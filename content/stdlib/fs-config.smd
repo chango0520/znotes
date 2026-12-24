@@ -1,19 +1,19 @@
 ---
 .title = "文件系统、路径与配置管理实战",
-.description = "std.fs.path、Io.Dir 遍历、临时目录、原子写入，以及 JSON + 环境变量合并的配置加载器。",
-.date = .date("2026-12-24T18:30:00"),
+.description = "std.Io.Dir.path、Io.Dir 遍历、临时目录、原子写入，以及 JSON + 环境变量合并的配置加载器。",
+.date = .date("2026-12-24T18:54:00"),
 .layout = "doc.shtml",
 ---
 
 > 本篇所有测试用例均已通过 `zig test` 验证（对应版本见标题徽章）。默认上下文：`const std = @import("std"); const Io = std.Io;`。
 
-# [1. 路径操作先统一用 std.fs.path]($heading.id("paths"))
+# [1. 路径操作先统一用 std.Io.Dir.path]($heading.id("paths"))
 
-路径拼接、取目录名、取扩展名这些纯字符串操作都在 `std.fs.path` 里，**不要自己手拼 `/`**，否则 Windows 上会踩分隔符的坑：
+路径拼接、取目录名、取扩展名这些纯字符串操作统一走 `std.Io.Dir.path`（旧版 `std.fs.path` 自 0.16 起已标记弃用），**不要自己手拼 `/`**，否则 Windows 上会踩分隔符的坑：
 
 ```zig
 const std = @import("std");
-const path = std.fs.path;
+const path = std.Io.Dir.path;
 
 test "path helpers" {
     const gpa = std.testing.allocator;
@@ -50,6 +50,7 @@ test "path helpers" {
 ```zig
 const std = @import("std");
 const Io = std.Io;
+const path = Io.Dir.path;
 
 test "tmpDir file test with walk and stat" {
     const gpa = std.testing.allocator;
@@ -87,8 +88,9 @@ test "tmpDir file test with walk and stat" {
         try paths.appendSlice(gpa, entry.path);
         try paths.append(gpa, ';');
     }
-    try std.testing.expect(std.mem.indexOf(u8, paths.items, "nested/a.txt;") != null);
-    try std.testing.expect(std.mem.indexOf(u8, paths.items, "b.txt;") != null);
+    const expected_nested = "nested" ++ path.sep_str ++ "a.txt;";
+    try std.testing.expect(std.mem.find(u8, paths.items, expected_nested) != null);
+    try std.testing.expect(std.mem.find(u8, paths.items, "b.txt;") != null);
 }
 ```
 
@@ -137,7 +139,7 @@ test "atomic write replaces existing file" {
 
 # [4. 配置加载：默认值 → JSON → 环境变量]($heading.id("config"))
 
-日常 CLI 的配置优先级建议固定成：**默认值 < 配置文件 < 环境变量 < 命令行参数**。下面先实现前两层，并演示 `std.json` 反序列化的缺省字段行为：
+日常 CLI 的配置优先级建议固定成：**默认值 < 配置文件 < 环境变量 < 命令行参数**。下面先实现前三层（默认值、JSON 文件、环境变量），命令行参数解析见 [minigrep](/projects/minigrep/)：
 
 ```zig
 const std = @import("std");
@@ -149,9 +151,17 @@ pub const Config = struct {
     workers: u16 = 4,
 };
 
+// 反序列化用全 optional 结构体，才能准确区分“JSON 没写该字段”和“写了默认值”
+const PartialConfig = struct {
+    port: ?u16 = null,
+    debug: ?bool = null,
+    workers: ?u16 = null,
+};
+
 pub const ConfigError = error{
     InvalidPort,
     InvalidBool,
+    InvalidWorkers,
     ConfigTooLarge,
 };
 
@@ -175,11 +185,16 @@ pub fn loadConfigFromFile(
     };
     defer gpa.free(raw);
 
-    const parsed = try std.json.parseFromSlice(Config, gpa, raw, .{
+    const parsed = try std.json.parseFromSlice(PartialConfig, gpa, raw, .{
         .ignore_unknown_fields = true,
     });
     defer parsed.deinit();
-    return parsed.value;
+
+    var cfg = defaults;
+    if (parsed.value.port) |v| cfg.port = v;
+    if (parsed.value.debug) |v| cfg.debug = v;
+    if (parsed.value.workers) |v| cfg.workers = v;
+    return cfg;
 }
 
 pub fn applyEnv(cfg: *Config, environ: *const std.process.Environ.Map) ConfigError!void {
@@ -190,12 +205,12 @@ pub fn applyEnv(cfg: *Config, environ: *const std.process.Environ.Map) ConfigErr
         cfg.debug = parseBool(raw) orelse return error.InvalidBool;
     }
     if (environ.get("APP_WORKERS")) |raw| {
-        cfg.workers = std.fmt.parseUnsigned(u16, raw, 10) catch return error.InvalidPort;
+        cfg.workers = std.fmt.parseUnsigned(u16, raw, 10) catch return error.InvalidWorkers;
     }
 }
 ```
 
-测试一下“文件不存在用默认值、文件存在覆盖缺省字段、环境变量最后覆盖”：
+测试一下“文件不存在用默认值、文件存在只覆盖出现的字段（保留调用方 `defaults`）、环境变量最后覆盖、非法值返回对应错误”：
 
 ```zig
 const std = @import("std");
@@ -206,10 +221,11 @@ test "config file defaults, json and env override" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
 
-    const defaults: Config = .{};
+    const defaults: Config = .{ .workers = 6 };
     const missing = try loadConfigFromFile(gpa, io, tmp.dir, "missing.json", defaults);
     try std.testing.expectEqual(@as(u16, 8080), missing.port);
     try std.testing.expectEqual(false, missing.debug);
+    try std.testing.expectEqual(@as(u16, 6), missing.workers);
 
     try tmp.dir.writeFile(io, .{
         .sub_path = "config.json",
@@ -218,7 +234,7 @@ test "config file defaults, json and env override" {
     var cfg = try loadConfigFromFile(gpa, io, tmp.dir, "config.json", defaults);
     try std.testing.expectEqual(@as(u16, 1990), cfg.port);
     try std.testing.expectEqual(true, cfg.debug);
-    try std.testing.expectEqual(@as(u16, 4), cfg.workers);
+    try std.testing.expectEqual(@as(u16, 6), cfg.workers); // 未出现在 JSON 中，保留传入的 defaults
 
     var env: std.process.Environ.Map = .init(gpa);
     defer env.deinit();
@@ -229,12 +245,15 @@ test "config file defaults, json and env override" {
     try std.testing.expectEqual(@as(u16, 9000), cfg.port);
     try std.testing.expectEqual(false, cfg.debug);
     try std.testing.expectEqual(@as(u16, 8), cfg.workers);
+
+    try env.put("APP_WORKERS", "bad");
+    try std.testing.expectError(error.InvalidWorkers, applyEnv(&cfg, &env));
 }
 ```
 
 在 `main` 中拿环境变量很直接：`init.environ_map` 已经是一个可查询的 `Environ.Map`，命令行参数则用 `init.minimal.args.toSlice(init.arena.allocator())`。
 
-> **所有权提醒**：`parsed.deinit()` 会释放 JSON 解析时申请的 Arena。上面 `Config` 只有 `u16` / `bool` 这类值类型，所以直接 `return parsed.value` 没问题；如果字段里有 `[]const u8` 或 `[]u8`，要么把字符串 `dupe` 到调用方拥有的内存，要么让配置函数接收 `arena` 并把结果直接放进 Arena。
+> **所有权提醒**：`parsed.deinit()` 会释放 JSON 解析时申请的 Arena。上面 `Config` 只有 `u16` / `bool` 这类值类型，所以直接 `return cfg` 没问题；如果字段里有 `[]const u8` 或 `[]u8`，要么把字符串 `dupe` 到调用方拥有的内存，要么让配置函数接收 `arena` 并把结果直接放进 Arena。
 
 # [5. 踩坑预警]($heading.id("pitfalls"))
 

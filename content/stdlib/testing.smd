@@ -1,7 +1,7 @@
 ---
 .title = "测试进阶：表驱动、临时目录、内存流与分配失败",
 .description = "把 zig test 用到位：断言组合、表驱动测试、tmpDir、自定义内存流，以及用 FailingAllocator 验证 OOM 路径。",
-.date = .date("2026-12-24T18:40:00"),
+.date = .date("2026-12-24T18:53:00"),
 .layout = "doc.shtml",
 ---
 
@@ -25,9 +25,9 @@
 const std = @import("std");
 
 test "string and slice assertions" {
-    try std.testing.expectEqualStrings("zig-0.17.1", "zig-0.17.1");
-    try std.testing.expectStringStartsWith("zig-0.17.1", "zig-");
-    try std.testing.expectStringEndsWith("zig-0.17.1", ".1");
+    try std.testing.expectEqualStrings("znotes-docs", "znotes-docs");
+    try std.testing.expectStringStartsWith("znotes-docs", "znotes-");
+    try std.testing.expectStringEndsWith("znotes-docs", "docs");
     try std.testing.expectEqualSlices(u8, &.{ 1, 2, 3 }, &.{ 1, 2, 3 });
     try std.testing.expectFmt("port=8080", "port={d}", .{8080});
     try std.testing.expect(1 + 1 == 2);
@@ -136,7 +136,7 @@ const std = @import("std");
 fn buildMessage(gpa: std.mem.Allocator, name: []const u8) ![]u8 {
     const copy = try gpa.dupe(u8, name);
     defer gpa.free(copy);
-    return std.fmt.allocPrint(gpa, "hello, {s}!", .{copy});
+    return gpa.print("hello, {s}!", .{copy});
 }
 
 fn testBuildMessage(gpa: std.mem.Allocator) !void {
@@ -190,10 +190,10 @@ test "pure function avoids clock dependency" {
 
 ```sh
 # 跑单个文件里的全部测试
-zig test src/todo.zig
+zig test src/config.zig
 
 # 只跑名字里包含 parsePort 的测试
-zig test src/todo.zig --test-filter "parsePort"
+zig test src/config.zig --test-filter "parsePort"
 
 # 多模块项目里汇总跑所有测试
 zig build test --summary all

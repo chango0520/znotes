@@ -1,7 +1,7 @@
 ---
 .title = "Zig 语法速查",
 .description = "面向有 C/C++/Python 基础、学过旧版 ziglings 的语法速查，覆盖新版与旧版的关键差异。",
-.date = .date("2026-12-22T17:20:00"),
+.date = .date("2026-12-24T19:40:00"),
 .layout = "doc.shtml",
 ---
 
@@ -14,7 +14,7 @@
 ```sh
 zig run main.zig -- arg1 arg2          # 运行并传参
 zig test foo.zig --test-filter add     # 过滤运行测试
-zig build-exe main.zig -O ReleaseFast  # 单文件编译（可选 -lc）
+zig build-exe main.zig -O fast         # 单文件编译（可选 -lc）
 zig build run -- arg1                  # 运行构建产物
 zig build -Doptimize=fast -Dtarget=aarch64-linux
 zig fmt src/ && zig std                # 格式化 / 本地标准库文档
@@ -72,9 +72,9 @@ pub fn main(init: std.process.Init) !void {
     // 3) stdout 无缓冲直写
     try Io.File.stdout().writeStreamingAll(io, "raw\n");
 
-    // 4) stdout 带缓冲格式化输出（必须 flush）
+    // 4) stdout 带缓冲格式化输出（流式句柄用 writerStreaming，必须 flush）
     var buf: [1024]u8 = undefined;
-    var fw = Io.File.stdout().writer(io, &buf);
+    var fw = Io.File.stdout().writerStreaming(io, &buf);
     const out = &fw.interface;
     defer out.flush() catch {};
     try out.print("hello {s} {d}\n", .{ "zig", 42 });
@@ -330,7 +330,7 @@ const j = try std.mem.join(gpa, "-", &.{ "a", "b" }); defer gpa.free(j);
 // 解析与格式化到固定缓冲
 const num = try std.fmt.parseInt(i32, "123", 10);
 var fbuf: [64]u8 = undefined;
-const fs = try std.fmt.bufPrint(&fbuf, "{d:0>4} {d:.2} {x} {b}", .{ 7, 3.14159, 255, 5 });
+const fs = try std.mem.print(&fbuf, "{d:0>4} {d:.2} {x} {b}", .{ 7, 3.14159, 255, 5 });
 
 // 自定义格式化（用 {f} 调用）
 const Vec2 = struct {
@@ -406,7 +406,8 @@ const testing = std.testing;
 test "basic + leak + io" {
     try testing.expectEqual(@as(i32, 4), 2 + 2);
     try testing.expectEqualStrings("hi", "hi");
-    try testing.expectError(error.Nope, error.Nope);
+    const fail: error{Nope}!u8 = error.Nope;
+    try testing.expectError(error.Nope, fail);
 
     var list: std.ArrayList(u8) = .empty;
     defer list.deinit(testing.allocator); // 泄漏会报错
@@ -473,7 +474,7 @@ const t: @import("translate_c").Translator = .init(dep, .{
     .target = target,
     .optimize = optimize,
 });
-// exe.root_module.imports 里挂载：.{ .name = "c", .module = t.mod }
+// exe.root_module.addImport("c", t.mod);
 // exe.root_module.addCSourceFile(.{ .file = b.path("src/helper.c"), .flags = &.{"-std=c11"} });
 // exe.root_module.linkSystemLibrary("m", .{});
 ```

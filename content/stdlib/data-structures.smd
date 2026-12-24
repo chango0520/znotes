@@ -1,7 +1,7 @@
 ---
 .title = "数据结构实战：LRU Cache 与线程安全任务队列",
 .description = "手写泛型 LruCache（HashMap + 双向链表）和基于 Io.Mutex/Condition 的有界任务队列，并验证 O(1) 淘汰与生产者消费者。",
-.date = .date("2026-12-24T18:50:00"),
+.date = .date("2026-12-24T18:51:00"),
 .layout = "doc.shtml",
 ---
 
@@ -80,6 +80,11 @@ pub fn LruCache(comptime K: type, comptime V: type) type {
                 return;
             }
 
+            // 先分配新节点并预留 map 槽位，避免后续 OOM 导致旧缓存被白白淘汰
+            const node = try self.allocator.create(Node);
+            errdefer self.allocator.destroy(node);
+            try self.map.ensureUnusedCapacity(1);
+
             if (self.map.count() == self.capacity) {
                 if (self.tail) |old| {
                     self.detach(old);
@@ -88,10 +93,8 @@ pub fn LruCache(comptime K: type, comptime V: type) type {
                 }
             }
 
-            const node = try self.allocator.create(Node);
-            errdefer self.allocator.destroy(node);
             node.* = .{ .key = key, .value = value };
-            try self.map.put(key, node);
+            self.map.putAssumeCapacity(key, node);
             self.pushFront(node);
         }
 
@@ -291,7 +294,7 @@ test "TaskQueue producer consumer" {
 }
 ```
 
-这个队列可以直接替换并发篇线程池里的 `std.ArrayList(Task) + orderedRemove(0)`：队列满时 `submit` 阻塞背压，`deinit` 时先 `close()` 再让 worker 排空队列，行为和条件变量语义都更清晰。
+这个队列可以替换并发篇线程池里的 `std.ArrayList(Task) + orderedRemove(0)`（把出队从 O(n) 降到 O(1)，并在队列满时通过 `submit` 阻塞背压）；注意 `TaskQueue.pop` 返回 `QueueError!T`（含 `Io.Cancelable`），接进返回 `void` 的 `workerMain` 时需要显式处理取消/错误，或补充一个 `popUncancelable` 版本。
 
 # [6. 踩坑预警]($heading.id("pitfalls"))
 

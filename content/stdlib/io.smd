@@ -1,7 +1,7 @@
 ---
 .title = "std.Io：文件、流式读写与目录",
 .description = "搞懂 Zig 新 I/O 抽象：stdout 缓冲、内存 Writer、文件整读/按行读与目录遍历。",
-.date = .date("2026-12-22T18:10:00"),
+.date = .date("2026-12-24T18:56:00"),
 .layout = "doc.shtml",
 ---
 
@@ -24,9 +24,9 @@ pub fn main(init: std.process.Init) !void {
     // 1) 无缓冲直写：适合一次性吐出字符串
     try Io.File.stdout().writeStreamingAll(io, "hello raw\n");
 
-    // 2) 带缓冲格式化输出：高频打印时减少系统调用
+    // 2) 带缓冲格式化输出：对 stdout/stderr/管道推荐用 writerStreaming
     var out_buf: [1024]u8 = undefined;
-    var fw = Io.File.stdout().writer(io, &out_buf);
+    var fw = Io.File.stdout().writerStreaming(io, &out_buf);
     const out = &fw.interface;
     try out.print("formatted: {d} + {d} = {d}\n", .{ 1, 2, 3 });
     try out.flush(); // 必须 flush！否则缓冲区数据不会真正写出
@@ -94,7 +94,7 @@ defer dir.close(io);
 
 var it = dir.iterate();
 while (try it.next(io)) |entry| {
-    // entry.kind 是枚举，0.17 格式化用 {t}
+    // entry.kind 是枚举，格式化用 {t}
     std.debug.print("{s} ({t})\n", .{ entry.name, entry.kind });
 }
 ```

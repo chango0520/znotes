@@ -1,7 +1,7 @@
 ---
-.title = "项目实战与进阶",
+.title = "项目实战",
 .description = "用真实小项目练架构解耦：不把逻辑全塞进 main，核心层零外部依赖直接可测。",
-.date = .date("2026-12-22T20:00:00"),
+.date = .date("2026-12-24T19:10:00"),
 .layout = "section.shtml",
 ---
 
