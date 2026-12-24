@@ -1,0 +1,246 @@
+---
+.title = "文件系统、路径与配置管理实战",
+.description = "std.fs.path、Io.Dir 遍历、临时目录、原子写入，以及 JSON + 环境变量合并的配置加载器。",
+.date = .date("2026-12-24T18:30:00"),
+.layout = "doc.shtml",
+---
+
+> 本篇所有测试用例均已通过 `zig test` 验证（对应版本见标题徽章）。默认上下文：`const std = @import("std"); const Io = std.Io;`。
+
+# [1. 路径操作先统一用 std.fs.path]($heading.id("paths"))
+
+路径拼接、取目录名、取扩展名这些纯字符串操作都在 `std.fs.path` 里，**不要自己手拼 `/`**，否则 Windows 上会踩分隔符的坑：
+
+```zig
+const std = @import("std");
+const path = std.fs.path;
+
+test "path helpers" {
+    const gpa = std.testing.allocator;
+    const joined = try path.join(gpa, &.{ "config", "app", "settings.json" });
+    defer gpa.free(joined);
+    const expected_join = "config" ++ path.sep_str ++ "app" ++ path.sep_str ++ "settings.json";
+    try std.testing.expectEqualStrings(expected_join, joined);
+
+    const resolved = try path.resolveAlloc(gpa, &.{ "config", "..", "data", "notes" });
+    defer gpa.free(resolved);
+    const expected_resolved = "data" ++ path.sep_str ++ "notes";
+    try std.testing.expectEqualStrings(expected_resolved, resolved);
+
+    const expected_dir = "config" ++ path.sep_str ++ "app";
+    try std.testing.expectEqualStrings(expected_dir, path.dirname(joined).?);
+    try std.testing.expectEqualStrings("settings.json", path.basename(joined));
+    try std.testing.expectEqualStrings(".json", path.extension(joined));
+    try std.testing.expect(path.isAbsolute(if (path.sep == '/') "/etc/hosts" else "C:\\hosts"));
+    try std.testing.expect(!path.isAbsolute("config/app"));
+}
+```
+
+区分两个常用函数：
+
+- `path.join(gpa, &.{...})`：**朴素拼接**，不会处理 `..` 和 `.`；
+- `path.resolveAlloc(gpa, &.{...})`：**模拟相对路径解析**，会消掉 `..`，适合把用户传入的配置路径规范化。
+
+另外 `path.extension` 返回的值**带点**（`"main.zig"` → `".zig"`），隐藏文件 `.gitignore` 返回空串。
+
+# [2. 目录创建、读写、stat 与递归遍历]($heading.id("dir"))
+
+所有文件系统操作都从 `Io.Dir.cwd()` 或已打开的目录句柄开始。要遍历目录，打开时记得加 `.iterate = true`；递归遍历直接用 `Dir.walk`：
+
+```zig
+const std = @import("std");
+const Io = std.Io;
+
+test "tmpDir file test with walk and stat" {
+    const gpa = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+
+    try tmp.dir.createDirPath(io, "data/nested");
+    try tmp.dir.writeFile(io, .{
+        .sub_path = "data/nested/a.txt",
+        .data = "hello zig",
+    });
+    try tmp.dir.writeFile(io, .{
+        .sub_path = "data/b.txt",
+        .data = "b",
+    });
+
+    const st = try tmp.dir.statFile(io, "data/nested/a.txt", .{});
+    try std.testing.expectEqual(@as(u64, 9), st.size);
+    try std.testing.expectEqual(Io.File.Kind.file, st.kind);
+
+    const content = try tmp.dir.readFileAlloc(io, "data/nested/a.txt", gpa, .limited(1024));
+    defer gpa.free(content);
+    try std.testing.expectEqualStrings("hello zig", content);
+
+    var dir = try tmp.dir.openDir(io, "data", .{ .iterate = true });
+    defer dir.close(io);
+    var walker = try dir.walk(gpa);
+    defer walker.deinit();
+
+    var paths: std.ArrayList(u8) = .empty;
+    defer paths.deinit(gpa);
+    while (try walker.next(io)) |entry| {
+        // entry.path 指向 walker 内部缓冲区，下一轮就会失效，需要保存就 dupe
+        try paths.appendSlice(gpa, entry.path);
+        try paths.append(gpa, ';');
+    }
+    try std.testing.expect(std.mem.indexOf(u8, paths.items, "nested/a.txt;") != null);
+    try std.testing.expect(std.mem.indexOf(u8, paths.items, "b.txt;") != null);
+}
+```
+
+要点：
+
+- `readFileAlloc` 必须传容量策略，例如 `.limited(1024)`，避免被超大文件打爆内存；
+- `walker.next(io)` 和目录迭代返回的路径/文件名会在下一次调用后失效，要长期保存必须 `gpa.dupe`；
+- `Dir`、`File`、`Walker` 都是需要显式释放的资源，统一用 `defer ...close/deinit`；
+- `tmp.dir` 是测试用临时目录，测试结束 `tmp.cleanup()` 会自动递归删掉。
+
+# [3. 原子写入：别让半截文件污染配置]($heading.id("atomic"))
+
+配置文件的常见事故是：写到一半程序崩溃/断电，结果留下一个损坏的 JSON。正确做法是先写临时文件，写完后**原子替换**目标文件：
+
+```zig
+const std = @import("std");
+const Io = std.Io;
+
+fn writeAtomic(dir: Io.Dir, io: Io, file_path: []const u8, data: []const u8) !void {
+    var af = try dir.createFileAtomic(io, file_path, .{
+        .replace = true,  // 目标已存在时允许替换
+        .make_path = true, // 自动创建父目录
+    });
+    defer af.deinit(io); // 即使中途失败也会清理临时文件
+
+    try af.file.writeStreamingAll(io, data);
+    try af.replace(io); // 原子把临时文件换上目标路径
+}
+
+test "atomic write replaces existing file" {
+    const gpa = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    try writeAtomic(tmp.dir, io, "config.json", "{\"port\":8080}");
+    try writeAtomic(tmp.dir, io, "config.json", "{\"port\":9090}");
+
+    const raw = try tmp.dir.readFileAlloc(io, "config.json", gpa, .limited(1024));
+    defer gpa.free(raw);
+    try std.testing.expectEqualStrings("{\"port\":9090}", raw);
+}
+```
+
+`createFileAtomic` 的 `.replace` 必须和后面的 `af.replace(io)` 匹配；如果只想“文件不存在时创建”，用 `af.link(io)` 并保持 `.replace = false`。无论成功还是失败，最后都要 `af.deinit(io)`。
+
+# [4. 配置加载：默认值 → JSON → 环境变量]($heading.id("config"))
+
+日常 CLI 的配置优先级建议固定成：**默认值 < 配置文件 < 环境变量 < 命令行参数**。下面先实现前两层，并演示 `std.json` 反序列化的缺省字段行为：
+
+```zig
+const std = @import("std");
+const Io = std.Io;
+
+pub const Config = struct {
+    port: u16 = 8080,
+    debug: bool = false,
+    workers: u16 = 4,
+};
+
+pub const ConfigError = error{
+    InvalidPort,
+    InvalidBool,
+    ConfigTooLarge,
+};
+
+fn parseBool(raw: []const u8) ?bool {
+    if (std.ascii.eqlIgnoreCase(raw, "1") or std.ascii.eqlIgnoreCase(raw, "true")) return true;
+    if (std.ascii.eqlIgnoreCase(raw, "0") or std.ascii.eqlIgnoreCase(raw, "false")) return false;
+    return null;
+}
+
+pub fn loadConfigFromFile(
+    gpa: std.mem.Allocator,
+    io: Io,
+    dir: Io.Dir,
+    file_path: []const u8,
+    defaults: Config,
+) !Config {
+    const raw = dir.readFileAlloc(io, file_path, gpa, .limited(64 * 1024)) catch |err| switch (err) {
+        error.FileNotFound => return defaults,
+        error.StreamTooLong => return error.ConfigTooLarge,
+        else => return err,
+    };
+    defer gpa.free(raw);
+
+    const parsed = try std.json.parseFromSlice(Config, gpa, raw, .{
+        .ignore_unknown_fields = true,
+    });
+    defer parsed.deinit();
+    return parsed.value;
+}
+
+pub fn applyEnv(cfg: *Config, environ: *const std.process.Environ.Map) ConfigError!void {
+    if (environ.get("APP_PORT")) |raw| {
+        cfg.port = std.fmt.parseUnsigned(u16, raw, 10) catch return error.InvalidPort;
+    }
+    if (environ.get("APP_DEBUG")) |raw| {
+        cfg.debug = parseBool(raw) orelse return error.InvalidBool;
+    }
+    if (environ.get("APP_WORKERS")) |raw| {
+        cfg.workers = std.fmt.parseUnsigned(u16, raw, 10) catch return error.InvalidPort;
+    }
+}
+```
+
+测试一下“文件不存在用默认值、文件存在覆盖缺省字段、环境变量最后覆盖”：
+
+```zig
+const std = @import("std");
+
+test "config file defaults, json and env override" {
+    const gpa = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const defaults: Config = .{};
+    const missing = try loadConfigFromFile(gpa, io, tmp.dir, "missing.json", defaults);
+    try std.testing.expectEqual(@as(u16, 8080), missing.port);
+    try std.testing.expectEqual(false, missing.debug);
+
+    try tmp.dir.writeFile(io, .{
+        .sub_path = "config.json",
+        .data = "{\"port\":1990,\"debug\":true,\"unknown\":123}",
+    });
+    var cfg = try loadConfigFromFile(gpa, io, tmp.dir, "config.json", defaults);
+    try std.testing.expectEqual(@as(u16, 1990), cfg.port);
+    try std.testing.expectEqual(true, cfg.debug);
+    try std.testing.expectEqual(@as(u16, 4), cfg.workers);
+
+    var env: std.process.Environ.Map = .init(gpa);
+    defer env.deinit();
+    try env.put("APP_PORT", "9000");
+    try env.put("APP_DEBUG", "0");
+    try env.put("APP_WORKERS", "8");
+    try applyEnv(&cfg, &env);
+    try std.testing.expectEqual(@as(u16, 9000), cfg.port);
+    try std.testing.expectEqual(false, cfg.debug);
+    try std.testing.expectEqual(@as(u16, 8), cfg.workers);
+}
+```
+
+在 `main` 中拿环境变量很直接：`init.environ_map` 已经是一个可查询的 `Environ.Map`，命令行参数则用 `init.minimal.args.toSlice(init.arena.allocator())`。
+
+> **所有权提醒**：`parsed.deinit()` 会释放 JSON 解析时申请的 Arena。上面 `Config` 只有 `u16` / `bool` 这类值类型，所以直接 `return parsed.value` 没问题；如果字段里有 `[]const u8` 或 `[]u8`，要么把字符串 `dupe` 到调用方拥有的内存，要么让配置函数接收 `arena` 并把结果直接放进 Arena。
+
+# [5. 踩坑预警]($heading.id("pitfalls"))
+
+1. **遍历目录忘加 `.iterate = true`**：`openDir` 默认不支持迭代，后面 `iterate()`/`walk()` 会直接失败。
+2. **把 `walker.next` 返回的 `entry.path` 存进数组**：它是临时缓冲区，下一轮就被覆盖；必须 `dupe`。
+3. **`readFileAlloc` 不设上限**：用 `.limited(N)` 明确封顶，别对用户可控路径无脑读全文件。
+4. **手写临时文件替换**：直接覆盖写目标文件不是原子操作；用 `createFileAtomic` + `replace`。
+5. **`createFileAtomic` 的 `.replace` 和 `replace()` 不一致**：想覆盖就必须 `.replace = true`，否则断言失败。
+6. **把用户路径直接拼进服务目录**：做静态文件服务时要防 `..` 目录穿越，`OpenFileOptions.resolve_beneath = true` 只能在操作系统支持时提供额外保护，路径本身也必须校验。

@@ -1,0 +1,256 @@
+---
+.title = "并发实战：线程、锁、条件变量与线程池",
+.description = "从 std.Thread 到 Io.Mutex/Condition，再到可复用的固定线程池；把并发原语和真实任务调度串起来。",
+.date = .date("2026-12-24T18:10:00"),
+.layout = "doc.shtml",
+---
+
+> 本篇所有测试用例均已通过 `zig test` 验证（对应版本见标题徽章）。默认上下文：`const std = @import("std"); const Io = std.Io;`。
+
+# [1. 先看清 0.17 的并发工具箱]($heading.id("overview"))
+
+Zig 0.17 把可能阻塞的操作统一收进了 `std.Io`，**同步原语也跟着搬了家**：现在用的是 `Io.Mutex`、`Io.Condition`、`Io.Semaphore`、`Io.RwLock`，不再从 `std.Thread` 下面找 `Mutex`。并且它们的 `lock` / `wait` / `unlock` 都需要显式传入 `io`：
+
+| 需求 | 0.17 API | 关键点 |
+|---|---|---|
+| 创建线程 | `std.Thread.spawn` | 返回 `Thread`，必须 `join()` 或 `detach()` |
+| 无锁计数/标志 | `std.atomic.Value(T)` | `load` / `store` / `fetchAdd` / `cmpxchg` 都带内存序 |
+| 互斥临界区 | `Io.Mutex` | `lock(io)` 可取消，`lockUncancelable(io)` 不引入取消点 |
+| 等待条件成立 | `Io.Condition` | 必须配合 `Io.Mutex`，并且放在 `while` 循环里等待 |
+| 限制并发数量 | `Io.Semaphore` | `wait(io)` / `post(io)` |
+| 读写锁 | `Io.RwLock` | `lock` / `unlock` 与 `lockShared` / `unlockShared` |
+
+记住一个现实：**线程函数返回 `void`，里面不能随便 `try`**。所以在 worker 里要用 `lockUncancelable` / `waitUncancelable`，或者把错误处理成日志后退出。
+
+# [2. 创建线程与原子计数]($heading.id("threads"))
+
+先不共享复杂数据，只用原子变量验证“4 个线程各自加 1000 次”。注意线程函数拿的是指向共享结构的指针，不能传临时变量地址：
+
+```zig
+const std = @import("std");
+
+test "threads increment atomic counter" {
+    const Counter = struct {
+        value: std.atomic.Value(usize) = .init(0),
+
+        fn run(self: *@This()) void {
+            for (0..1000) |_| {
+                _ = self.value.fetchAdd(1, .monotonic);
+            }
+        }
+    };
+
+    var counter: Counter = .{};
+    var threads: [4]std.Thread = undefined;
+    for (&threads) |*t| {
+        t.* = try std.Thread.spawn(.{}, Counter.run, .{&counter});
+    }
+    for (threads) |t| t.join();
+
+    try std.testing.expectEqual(@as(usize, 4000), counter.value.load(.seq_cst));
+}
+```
+
+几个容易忽略的点：
+
+- `monotonic` 足够用于单纯计数；如果原子变量还负责发布其他内存写入，就要用 `acquire` / `release` 配对。
+- `spawn` 之后一定要 **`join()`** 等待线程结束并回收资源；只有确定不需要等待时才 `detach()`。
+- 线程函数参数里不要传局部变量的裸指针，除非你保证该变量在所有线程 `join` 前一直存活。
+
+# [3. 用 Io.Mutex 保护临界区]($heading.id("mutex"))
+
+原子变量适合简单计数，多字段共享状态还是得靠互斥锁。`Io.Mutex.lock(io)` 返回 `Io.Cancelable!void`，所以在普通可返回错误的函数里可以 `try`；在线程入口这种 `void` 函数里，直接用 `lockUncancelable(io)` 更省事：
+
+```zig
+const std = @import("std");
+const Io = std.Io;
+
+const Shared = struct {
+    mutex: Io.Mutex = .init,
+    value: usize = 0,
+
+    fn bump(self: *@This(), io: Io) void {
+        self.mutex.lockUncancelable(io);
+        defer self.mutex.unlock(io);
+        self.value += 1;
+    }
+};
+
+const Worker = struct {
+    shared: *Shared,
+    io: Io,
+
+    fn run(w: *@This()) void {
+        for (0..1000) |_| w.shared.bump(w.io);
+    }
+};
+
+test "mutex protects shared counter" {
+    const io = std.testing.io;
+    var shared: Shared = .{};
+    var contexts = [_]Worker{
+        .{ .shared = &shared, .io = io },
+        .{ .shared = &shared, .io = io },
+        .{ .shared = &shared, .io = io },
+        .{ .shared = &shared, .io = io },
+    };
+    var threads: [contexts.len]std.Thread = undefined;
+    for (&threads, &contexts) |*t, *ctx| {
+        t.* = try std.Thread.spawn(.{}, Worker.run, .{ctx});
+    }
+    for (threads) |t| t.join();
+
+    try std.testing.expectEqual(@as(usize, 4000), shared.value);
+}
+```
+
+> `defer self.mutex.unlock(io);` 一定要紧跟在成功加锁之后，这样中间提前 `return` 或 panic 时也不会把锁带走。
+
+# [4. 条件变量：等待“队列非空”]($heading.id("condition"))
+
+`Io.Condition` 的典型用法是生产者/消费者：
+
+1. 先锁住互斥量；
+2. 用 `while (条件不满足)` 包住 `cond.wait(io, &mutex)`，醒来后重新检查条件；
+3. 修改共享状态后调用 `signal(io)` 唤醒一个等待者，或 `broadcast(io)` 唤醒全部；
+4. 最后解锁。
+
+**为什么必须用 `while` 而不是 `if`？** 条件变量可能发生虚假唤醒，而且醒来后条件也可能被别的线程改掉。下面这个线程池就是标准范式。
+
+# [5. 固定线程池：把 Task 丢进队列]($heading.id("thread-pool"))
+
+有了线程、锁和条件变量，就可以把“每个请求开一个线程”升级成固定大小线程池。核心结构是：任务队列 + `closed` 标志 + 若干 worker。`deinit()` 会设置关闭标志、广播唤醒所有 worker，并等待它们把队列里剩余任务跑完再回收。
+
+```zig
+const std = @import("std");
+const Io = std.Io;
+
+pub const Task = struct {
+    run: *const fn (ctx: *anyopaque) void,
+    ctx: *anyopaque,
+};
+
+pub fn taskFrom(comptime T: type, comptime function: fn (*T) void, ctx: *T) Task {
+    const Adapter = struct {
+        fn run(ptr: *anyopaque) void {
+            const typed: *T = @ptrCast(@alignCast(ptr));
+            function(typed);
+        }
+    };
+    return .{ .run = Adapter.run, .ctx = ctx };
+}
+
+pub const ThreadPool = struct {
+    io: Io,
+    allocator: std.mem.Allocator,
+    mutex: Io.Mutex = .init,
+    cond: Io.Condition = .init,
+    queue: std.ArrayList(Task) = .empty,
+    workers: std.ArrayList(std.Thread) = .empty,
+    closed: bool = false,
+
+    pub fn init(io: Io, allocator: std.mem.Allocator) ThreadPool {
+        return .{ .io = io, .allocator = allocator };
+    }
+
+    pub fn start(pool: *ThreadPool, count: usize) !void {
+        if (count == 0) return error.InvalidWorkerCount;
+        try pool.workers.ensureTotalCapacity(pool.allocator, count);
+
+        errdefer {
+            pool.mutex.lockUncancelable(pool.io);
+            pool.closed = true;
+            pool.cond.broadcast(pool.io);
+            pool.mutex.unlock(pool.io);
+            for (pool.workers.items) |t| t.join();
+            pool.workers.clearRetainingCapacity();
+        }
+
+        for (0..count) |_| {
+            const t = try std.Thread.spawn(.{}, workerMain, .{pool});
+            pool.workers.appendAssumeCapacity(t);
+        }
+    }
+
+    pub fn submit(pool: *ThreadPool, task: Task) !void {
+        try pool.mutex.lock(pool.io);
+        defer pool.mutex.unlock(pool.io);
+
+        if (pool.closed) return error.PoolClosed;
+        try pool.queue.append(pool.allocator, task);
+        pool.cond.signal(pool.io);
+    }
+
+    pub fn deinit(pool: *ThreadPool) void {
+        pool.mutex.lockUncancelable(pool.io);
+        pool.closed = true;
+        pool.cond.broadcast(pool.io);
+        pool.mutex.unlock(pool.io);
+
+        for (pool.workers.items) |t| t.join();
+        pool.workers.deinit(pool.allocator);
+        pool.queue.deinit(pool.allocator);
+    }
+
+    fn workerMain(pool: *ThreadPool) void {
+        while (true) {
+            pool.mutex.lockUncancelable(pool.io);
+            while (pool.queue.items.len == 0 and !pool.closed) {
+                pool.cond.waitUncancelable(pool.io, &pool.mutex);
+            }
+            if (pool.queue.items.len == 0 and pool.closed) {
+                pool.mutex.unlock(pool.io);
+                return;
+            }
+            const task = pool.queue.orderedRemove(0);
+            pool.mutex.unlock(pool.io);
+            task.run(task.ctx);
+        }
+    }
+};
+```
+
+用起来就是构造 → `start(n)` → 反复 `submit()` → 结束析构：
+
+```zig
+const std = @import("std");
+
+test "thread pool runs all tasks" {
+    const gpa = std.testing.allocator;
+    const io = std.testing.io;
+
+    const Counter = struct {
+        counter: *std.atomic.Value(usize),
+
+        fn run(self: *@This()) void {
+            _ = self.counter.fetchAdd(1, .monotonic);
+        }
+    };
+
+    var counter: std.atomic.Value(usize) = .init(0);
+    {
+        var pool: ThreadPool = .init(io, gpa);
+        defer pool.deinit();
+        try pool.start(4);
+
+        var tasks: [100]Counter = undefined;
+        for (&tasks) |*t| {
+            t.* = .{ .counter = &counter };
+            try pool.submit(taskFrom(Counter, Counter.run, t));
+        }
+    }
+
+    try std.testing.expectEqual(@as(usize, 100), counter.load(.seq_cst));
+}
+```
+
+注意这里把 `pool` 放在局部作用域里，靠 `defer pool.deinit()` 在作用域结束时**先排空队列、再 `join` 所有 worker**，然后才能断言 `counter == 100`。这也是测试并发代码的一个小技巧：用作用域强制同步点。
+
+# [6. 踩坑预警]($heading.id("pitfalls"))
+
+1. **`ThreadPool` 启动后不能随便移动**：worker 持有的是 `*ThreadPool` 指针，`start()` 之后就把池子固定在原地址，别拷贝结构体。
+2. **条件等待一定套 `while`**：`if` 被虚假唤醒一次就会读到不完整状态。
+3. **锁里的操作尽量短**：不要在持有 `Io.Mutex` 时做文件 I/O、格式化输出或等待另一个线程，否则容易把并发变成串行。
+4. **`Io.Mutex.lock` 会返回错误**：在 `void` 线程入口用 `lockUncancelable`；在 `!void` 函数里再 `try`。
+5. **`detach()` 后不能再操作 `Thread`**：不等待就 detach；要等结果就 join，二者只能选一个。
+6. **测试里用 `std.testing.io`**：它已经初始化好一套线程化 `Io`，不要自己手搓假的 `Io` 值。
