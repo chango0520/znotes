@@ -233,8 +233,66 @@
         update();
     }
 
+    // 6. 修复 tree-sitter-zig 在独立代码片段中将保留关键字误判为变量的问题（如 defer / const / var / else）
+    function fixZigKeywordHighlights() {
+        var keywords = {
+            defer: true,
+            errdefer: true,
+            const: true,
+            var: true,
+            else: true,
+            if: true,
+            while: true,
+            for: true,
+            switch: true,
+            return: true,
+            break: true,
+            continue: true,
+            try: true,
+            catch: true,
+            orelse: true,
+            fn: true,
+            pub: true,
+            struct: true,
+            enum: true,
+            union: true,
+            error: true,
+            comptime: true,
+            inline: true,
+            noinline: true,
+            extern: true,
+            export: true,
+            packed: true,
+            test: true,
+            and: true,
+            or: true,
+        };
+        var spans = document.querySelectorAll(".prose pre code.zig span.variable");
+        for (var i = 0; i < spans.length; i++) {
+            var span = spans[i];
+            if (
+                span.classList.contains("variable_member") ||
+                span.classList.contains("function_call") ||
+                span.classList.contains("function_builtin")
+            ) {
+                continue;
+            }
+            if (Object.prototype.hasOwnProperty.call(keywords, span.textContent)) {
+                var prev = span.previousSibling;
+                while (prev && prev.nodeType === 3 && !prev.nodeValue.trim()) {
+                    prev = prev.previousSibling;
+                }
+                if (prev && prev.textContent && prev.textContent.trim() === ".") {
+                    continue;
+                }
+                span.className = "keyword";
+            }
+        }
+    }
+
     function init() {
         addCopyButtons();
+        fixZigKeywordHighlights();
         initTocHighlight();
     }
 

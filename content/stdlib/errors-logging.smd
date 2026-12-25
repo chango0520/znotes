@@ -49,8 +49,8 @@ pub fn parseConfig(args: []const []const u8) ConfigError!Config {
 |---|---|
 | `try expr` | 当前函数也返回错误，继续向上传播 |
 | `expr catch fallback` | 出错时给默认值或转成别的错误 |
-| `expr catch |err| switch (err)` | 按错误类型分别处理/映射 |
-| `if (expr) |value| { ... } else |err| { ... }` | 成功和失败都要做不同动作 |
+| `expr catch \|err\| switch (err)` | 按错误类型分别处理/映射 |
+| `if (expr) \|value\| { ... } else \|err\| { ... }` | 成功和失败都要做不同动作 |
 
 ```zig
 const std = @import("std");
