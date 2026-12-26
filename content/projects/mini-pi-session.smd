@@ -1,186 +1,94 @@
 ---
 .title = "Mini-Pi（三）：JSONL 会话持久化与本地 SSE 收官联调",
-.description = "用 append-only JSONL 实现抗崩溃会话恢复，并起一个本地 std.http.Server 模拟 SSE 接口，零 API Key 跑通完整 Coding Agent 端到端测试。",
+.description = "append-only JSONL 会话：尾行修复闭环、中间坏行报错、0600 权限与文件锁；本地 Mock SSE 服务端校验 Authorization 与 tools 定义后跑通端到端。",
 .date = .date("2026-12-24T18:31:00"),
 .layout = "doc.shtml",
 ---
 
-> 本篇全部代码与端到端测试（真实 `std.http.Client` ↔ 本地 Mock SSE `std.http.Server` ↔ 沙箱文件写入 ↔ JSONL 回放）均已通过 `zig test` 验证（对应版本见标题徽章）。前两篇：[核心循环](/projects/mini-pi-core/) · [SSE 与沙箱工具](/projects/mini-pi-sse/)。
+> 完整可编译实现是仓库里的 `examples/src/mini_pi.zig` 单文件（17 个测试，CI 全量跑），本篇代码块是与之对应的节选。前两篇：[核心循环](/projects/mini-pi-core/) · [SSE 与工具权限模型](/projects/mini-pi-sse/)。
 
 # [1. 为什么 `pi` 用 Append-Only JSONL 存会话？]($heading.id("why-jsonl"))
 
 很多人一想到存对话历史就去设计 SQLite 表或每次重写整份大 JSON。`pi` 选择了更狠也更稳的方案——**一行一条 JSON 消息的 `.jsonl` 文件**：
 
-- **写入是 O(1) 追加 + `flush()`**：不用每次把整段历史重新序列化；
-- **抗崩溃**：即使中途进程被 `kill -9`，前面已经 `flush()` 的历史行完好无损，重启只需容忍最后一条半截残行；
-- **好排查、好迁移**：`cat session.jsonl`、`jq`、`grep` 直接肉眼看全过程，不需要任何额外工具。
+- **写入是 O(1) 追加**：不用每次把整段历史重新序列化；
+- **崩溃恢复简单**：进程被 `kill -9` 时前面写完的行完好，只需处理最后一条可能写一半的残行；
+- **好排查、好迁移**：`cat session.jsonl`、`jq`、`grep` 直接肉眼看全过程。
 
-# [2. 实现 `SessionStore`（`session.zig`）]($heading.id("store"))
+但旧版实现有三个洞，这篇逐个补上：尾行只容忍不修复、中间坏行静默丢弃、长行读不回来。
 
-同样只依赖抽象 `*Io.Writer` / `*Io.Reader`，所以既能接真实 `.jsonl` 文件，也能直接在内存流里测试崩溃恢复：
+# [2. `SessionStore`：尾行修复是闭环，不是容忍]($heading.id("store"))
+
+旧版 `loadMessages` 对任何解析失败的行都 `continue` 跳过。问题有三：
+
+1. **中间坏行静默丢弃**：丢一条 tool 结果，历史里就出现孤儿 `tool_calls`，恢复后发给真实 API 直接 400；丢 user 消息，对话悄悄变义。中间行损坏必须报错；
+2. **半截尾行只容忍不修复**：恢复后直接 append，新 JSON 会接在残行后面拼成一行坏数据，第一条新消息被吞、以后每次 load 都丢它；
+3. **`takeDelimiter` 长行上限**：一条长工具输出就让整个会话读不回来（和 SSE 篇同一个坑）。
+
+新版规则写死：
+
+- 只有**最后一行且没有换行结尾**时才容忍解析失败（崩溃残行）；完整但缺换行的最后一行正常接受；
+- `open` 时做修复：半截残行**截断掉**，完整末行**补换行**，之后追加永远从干净的行边界开始；
+- 行长走可扩容读取（和 SSE 共用 `readLineAlloc` 的思路，整文件解析时按行切片），上限是显式配置不是 buffer 大小；
+- 文件以 **0600 权限**创建（会话里有工具输出和文件内容，别让同机其他用户读），打开时拿**排他锁**（双进程同开一个会话会交错写坏，拿不到锁报 `SessionLocked`）；
+- append 是单次定位写；`sync_on_append` 可选打开做 `file.sync` 落盘。注意 `flush` 只交 OS 不等于落盘，`sync` 也只保证文件内容、目录项耐久还需同步父目录，`std.Io` 未暴露 `Dir.sync`，这里不假装做到。
 
 ```zig
-const std = @import("std");
-const Io = std.Io;
-const core = @import("core.zig");
-
-pub const SessionStore = struct {
-    pub fn appendMessage(writer: *Io.Writer, msg: core.Message) !void {
-        try std.json.Stringify.value(msg, .{}, writer);
-        try writer.writeByte('\n');
-        try writer.flush();
+// parseSessionBytes 节选：中间坏行报错，只有无换行的尾行可容忍
+const parsed = std.json.parseFromSlice(Message, arena, line, .{
+    .ignore_unknown_fields = true,
+}) catch {
+    if (!has_newline) {
+        // 半截尾行：容忍，但 valid_len 停在它之前，
+        // open 时截断掉，后续追加才不会拼在残行后面。
+        result.truncated_tail = true;
+        return result;
     }
-
-    pub fn loadMessages(
-        arena: std.mem.Allocator,
-        reader: *Io.Reader,
-    ) !std.ArrayList(core.Message) {
-        var list: std.ArrayList(core.Message) = .empty;
-        while (try reader.takeDelimiter('\n')) |raw| {
-            const line = std.mem.trim(u8, raw, " \t\r");
-            if (line.len == 0) continue;
-
-            const parsed = std.json.parseFromSlice(core.Message, arena, line, .{
-                .ignore_unknown_fields = true,
-            }) catch {
-                // 容忍崩溃留下的半截尾行；生产级可只对最后一行容错，其余行打 warning 日志
-                continue;
-            };
-            try list.append(arena, parsed.value);
-        }
-        return list;
-    }
+    return error.CorruptSessionLine;
 };
 ```
 
-> **提示**：真接磁盘时打开文件记得用追加模式，把 `file.writerStreaming(io, &wbuf)` 传进 `appendMessage`；同时注意 `loadMessages` 用 `arena` 承载反序列化结果，整个会话期间切片全部有效。
-
-单测故意在末尾塞进一条截断的 JSON 模拟断电，验证前面两条消息（含 `tool_calls`）无损恢复：
-
 ```zig
-test "SessionStore JSONL append, reload, and truncated line tolerance" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
+// SessionStore.open 节选：0600 + 排他锁 + 尾行修复
+const file = try dir.createFile(io, file_path, .{
+    .read = true,
+    .truncate = false, // 千万别用默认 truncate，历史当场清零
+    .permissions = @fromBackingInt(0o600),
+});
+if (!try file.tryLock(io, .exclusive)) return error.SessionLocked;
 
-    var aw: Io.Writer.Allocating = .init(std.testing.allocator);
-    defer aw.deinit();
-
-    try SessionStore.appendMessage(&aw.writer, .{ .role = .user, .content = "hi" });
-    try SessionStore.appendMessage(&aw.writer, .{
-        .role = .assistant,
-        .content = "let me check",
-        .tool_calls = &.{.{ .id = "c1", .name = "read", .arguments_json = "{\"path\":\"a.txt\"}" }},
-    });
-    // 模拟崩溃留下的半截 JSON 行
-    try aw.writer.writeAll("{\"role\":\"tool\",\"con");
-
-    var r = Io.Reader.fixed(aw.written());
-    const loaded = try SessionStore.loadMessages(arena, &r);
-    try std.testing.expectEqual(@as(usize, 2), loaded.items.len);
-    try std.testing.expectEqual(core.Role.user, loaded.items[0].role);
-    try std.testing.expectEqualStrings("read", loaded.items[1].tool_calls[0].name);
+const bytes = try dir.readFileAlloc(io, file_path, arena, .limited(limits.max_file_bytes));
+const parsed = try parseSessionBytes(arena, bytes, limits);
+var end_offset: u64 = @intCast(parsed.valid_len);
+if (parsed.truncated_tail) {
+    try file.setLength(io, end_offset);
+} else if (parsed.missing_final_newline) {
+    try file.writePositionalAll(io, "\n", end_offset);
+    end_offset += 1;
 }
 ```
 
-# [3. 收官联调：两个实战项目合体跑通端到端测试！]($heading.id("e2e"))
+测试覆盖：append/load 内容逐项相等（不只比条数）、半截尾行修复后追加可回放、完整末行缺换行补齐、中间坏行报错、16KB 长行、0600 权限位。
 
-最爽的一刻来了——我们在 `zig test` 里用 **`std.http.Server`** 在 `127.0.0.1:0` 起一个假 OpenAI SSE 服务端，让 Mini-Pi 的**真实 `OpenAiProvider` + `runAgentLoop` + `WorkspaceTools` + `SessionStore`** 完整跑完一轮 2-step 对话（第 1 轮流式下发 `write` 工具调用创建 `note.txt`，第 2 轮确认完成），**零外网、零 API Key、零内存泄漏**：
+已知限制：没有 schema 版本字段，格式演进靠 `ignore_unknown_fields` 硬扛；整文件读入内存解析，会话文件上限 64MB，超了要做 compaction 而不是硬读。
 
-```zig
-test "Mini-Pi end-to-end with local mock SSE HTTP server" {
-    const gpa = std.testing.allocator;
-    const io = std.testing.io;
-    var arena_state: std.heap.ArenaAllocator = .init(gpa);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
+# [3. 收官联调：mock 必须校验请求，不能假绿]($heading.id("e2e"))
 
-    var tmp = std.testing.tmpDir(.{});
-    defer tmp.cleanup();
+旧版端到端测试的 mock 服务端不看请求内容、无条件返回 tool_call——所以「请求体不带 tools」这个致命 bug 一直测不出来，绿得毫无意义。新版 mock 做三项校验，缺一不可：
 
-    var addr = try Io.net.IpAddress.parseIp4("127.0.0.1", 0);
-    var listener = try addr.listen(io, .{ .reuse_address = true });
-    defer listener.deinit(io);
-    const port = listener.socket.address.getPort();
+1. **`Authorization: Bearer test-key`** 头存在且正确；
+2. **请求体含 `"tools"`、`"write"` 和 `"parameters"`**——工具定义真的发出去了；
+3. **第二轮请求体含工具结果**（`wrote note.txt`）——tool 消息真的回喂了。
 
-    const MockSseServer = struct {
-        listener: *Io.net.Server,
-        io: Io,
-        fn run(ctx: *@This()) void {
-            const responses = [_][]const u8{
-                "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_w\",\"function\":{\"name\":\"write\",\"arguments\":\"{\\\"path\\\":\\\"note.txt\\\",\\\"content\\\":\\\"from mini-pi\\\"}\"}}]}}]}\n\ndata: [DONE]\n\n",
-                "data: {\"choices\":[{\"delta\":{\"content\":\"created note.txt!\"}}]}\n\ndata: [DONE]\n\n",
-            };
-            for (responses) |sse_body| {
-                const stream = ctx.listener.accept(ctx.io) catch return;
-                defer stream.close(ctx.io);
-                var rbuf: [4096]u8 = undefined;
-                var wbuf: [4096]u8 = undefined;
-                var sr = stream.reader(ctx.io, &rbuf);
-                var sw = stream.writer(ctx.io, &wbuf);
-                var http_srv = std.http.Server.init(&sr.interface, &sw.interface);
-                var req = http_srv.receiveHead() catch return;
-
-                // 消费完 POST 请求体，防止连接状态残留
-                var body_buf: [4096]u8 = undefined;
-                const br = req.readerExpectContinue(&body_buf) catch return;
-                _ = br.discardRemaining() catch {};
-
-                req.respond(sse_body, .{
-                    .keep_alive = false,
-                    .extra_headers = &.{
-                        .{ .name = "content-type", .value = "text/event-stream" },
-                    },
-                }) catch return;
-            }
-        }
-    };
-    var srv_ctx: MockSseServer = .{ .listener = &listener, .io = io };
-    const srv_thread = try std.Thread.spawn(.{}, MockSseServer.run, .{&srv_ctx});
-    defer srv_thread.join();
-
-    var client: std.http.Client = .{ .allocator = gpa, .io = io };
-    defer client.deinit();
-
-    const url = try arena.print("http://127.0.0.1:{d}/v1/chat/completions", .{port});
-    var llm: sse_tools.OpenAiProvider = .{
-        .client = &client,
-        .url = url,
-        .api_key = "test-key",
-        .model = "mock-model",
-    };
-    var ws: sse_tools.WorkspaceTools = .{ .io = io, .root = tmp.dir };
-    const tools = ws.asTools();
-
-    var msgs: std.ArrayList(core.Message) = .empty;
-    try msgs.append(arena, .{ .role = .user, .content = "create note.txt" });
-
-    const res = try core.runAgentLoop(arena, llm.provider(), &tools, &msgs, 4, null, null);
-    try std.testing.expect(!res.hit_limit);
-    try std.testing.expectEqual(@as(usize, 2), res.turns);
-    try std.testing.expectEqualStrings("created note.txt!", res.final_text);
-
-    // 验证工具真实写入了沙箱文件
-    const written = try tmp.dir.readFileAlloc(io, "note.txt", arena, .limited(1024));
-    try std.testing.expectEqualStrings("from mini-pi", written);
-
-    // 验证完整会话可写入 JSONL 并无损回放
-    var sess_aw: Io.Writer.Allocating = .init(gpa);
-    defer sess_aw.deinit();
-    for (msgs.items) |m| try SessionStore.appendMessage(&sess_aw.writer, m);
-
-    var sr = Io.Reader.fixed(sess_aw.written());
-    const replayed = try SessionStore.loadMessages(arena, &sr);
-    try std.testing.expectEqual(msgs.items.len, replayed.items.len);
-}
-```
+流程不变：`std.http.Server` 在 `127.0.0.1:0` 起假 OpenAI SSE 服务端，真实 `OpenAiProvider` + `runAgentLoop` + `WorkspaceTools` 跑 2 步对话（第 1 轮流式下发 `write` 创建 `note.txt`，第 2 轮确认完成），最后会话落盘 JSONL 并逐项比对回放内容。零外网、零 API Key。完整测试见 `examples/src/mini_pi.zig` 的 e2e 用例。
 
 # [4. 再往真实日常工具走一步]($heading.id("next"))
 
-到这里，一个真正能跑、可测试、零外部依赖的 Zig Coding Agent 骨架已经全部立起来了。要变成每天顺手使用的 CLI，只需要按这个顺序往外加薄壳：
+到这里骨架是真的能跑、能测、边界说清的了。要变成每天顺手使用的 CLI，按顺序加薄壳：
 
-1. **薄 CLI 入口**：用 `init.environ_map` 读 `OPENAI_BASE_URL` / `OPENAI_API_KEY` / `OPENAI_MODEL`，打开 `--session` 文件做启动回放和增量追加，把 `core.Event` 接到 `stdout` `writerStreaming` 实时打印；
-2. **上下文窗口裁剪**：对话超长时保留 `system` 消息 + 最近 N 轮，或用 JSONL 标记一条 compaction 摘要记录；
-3. **工具权限确认**：对 `bash` / `write` / `edit` 在执行前通过回调弹出 `[y/N]` 确认（核心循环完全不用改，挂在 `Tool` 适配器层即可）。
+1. **薄 CLI 入口**：读 `OPENAI_BASE_URL` / `OPENAI_API_KEY` / `OPENAI_MODEL`，打开 `--session` 文件回放+追加，`Event` 接终端实时打印，bash 的 approver 接 `[y/N]` 确认（**这一步不是可选的**，没有确认的 bash 不要上线）；
+2. **HTTP 超时与重试**：当前客户端没有请求超时，上游挂起 agent 就挂起，日常用之前先补；
+3. **上下文窗口裁剪**：保留 `system` + 最近 N 轮，或用 JSONL 记一条 compaction 摘要；
+4. **arena 按轮重置**：长会话里 arena 只涨不放，CLI 层应按轮次换 arena 或给消息做所有权管理。
 
-至此，从 `syntax` → `stdlib` → `advanced` → `minigrep` / `tcp-echo` / 生产化 HTTP 服务器 → Mini-Pi Agent Harness 的完整实战闭环就圆满收官了！
+至此，从 `syntax` → `stdlib` → `advanced` → `minigrep` / `tcp-echo` / HTTP 服务器 → Mini-Pi 的实战闭环收官。这一轮返工的教训比代码本身值钱：**叙事不许跑在实现前面**——「沙箱」「抗崩溃」「已实测」每个词都要有测试或代码撑着，撑不住就改词或补代码。

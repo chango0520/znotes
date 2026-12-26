@@ -5,7 +5,7 @@
 .layout = "doc.shtml",
 ---
 
-> 本系列分三篇打造一个极简 Coding Agent Harness —— **Mini-Pi**（只保留 1 套 OpenAI-compatible SSE 协议 + 4 个核心工具 + JSONL 会话，不堆 TUI/MCP 噪音）。本篇全部代码与测试已通过 `zig test` 验证（对应版本见标题徽章）。
+> 本系列分三篇打造一个极简 Coding Agent Harness —— **Mini-Pi**（只保留 1 套 OpenAI-compatible SSE 协议 + 4 个核心工具 + JSONL 会话，不堆 TUI/MCP 噪音）。完整可编译实现是仓库里的 `examples/src/mini_pi.zig` 单文件（17 个测试，CI 全量跑），本篇代码块是与之对应的节选讲解（对应版本见标题徽章）。
 
 # [1. 系列路线与为什么选 `pi` 风格？]($heading.id("series"))
 
@@ -14,20 +14,20 @@
 这正好和 ZNotes 一直贯彻的解耦原则严丝合缝，我们拆成三篇：
 
 1. **本篇（core）**：数据模型、类型擦除 `Tool` / `Provider` 接口、有界 `runAgentLoop`、用内存 Mock 零 API Key 跑通多轮 tool call；
-2. **[第二篇（sse + tools）](/projects/mini-pi-sse/)**：接上 `std.http.Client` 与 SSE 流式分片解析，以及带沙箱保护的 `read` / `write` / `edit` / `bash`；
+2. **[第二篇（sse + tools）](/projects/mini-pi-sse/)**：接上 `std.http.Client` 与 SSE 流式分片解析，以及 `read` / `write` / `edit` 路径沙箱工具和必须经确认才执行的 `bash`；
 3. **[第三篇（session + 收官）](/projects/mini-pi-session/)**：JSONL 会话持久化与尾行容错，并起一个本地 Mock SSE `std.http.Server` 跑通完整端到端闭环。
 
-# [2. 核心模块边界（`core.zig`）]($heading.id("arch"))
+# [2. 核心模块边界（core 层）]($heading.id("arch"))
+
+逻辑上分三层（完整实现合并在 `examples/src/mini_pi.zig` 一个文件里，每层有注释标明边界）：
 
 ```
-mini-pi/
-└── src/
-    ├── core.zig       # 零网络、零磁盘：Message / Event / Tool / Provider / runAgentLoop
-    ├── sse_tools.zig  # SSE 解析器 + std.http.Client + 沙箱工具 (read/write/edit/bash)
-    └── session.zig    # JSONL append-only 会话持久化 + 本地 Mock SSE 端到端测试
+core     # 零网络、零磁盘：Message / Event / Tool / Provider / runAgentLoop
+sse+tools# SSE 解析器 + std.http.Client + 工作区工具 (read/write/edit/bash)
+session  # JSONL append-only 会话持久化 + 本地 Mock SSE 端到端测试
 ```
 
-`core.zig` 只依赖 `std` 里的基础容器和格式化——**不管将来换成 OpenAI、Ollama、本地 mock 还是测试桩，核心循环一行都不用改**。
+core 层只依赖 `std` 里的基础容器和格式化——**不管将来换成 OpenAI、Ollama、本地 mock 还是测试桩，核心循环一行都不用改**。
 
 # [3. 消息模型与类型擦除接口]($heading.id("types"))
 
@@ -59,11 +59,17 @@ pub const Message = struct {
 pub const AssistantTurn = struct {
     content: []const u8 = "",
     tool_calls: []const ToolCall = &.{},
+    /// 上游 finish_reason。length/content_filter 表示输出被截断，
+    /// loop 会拒绝执行其中的工具调用（arguments 可能不完整）。
+    finish_reason: ?[]const u8 = null,
 };
 
 pub const Tool = struct {
     name: []const u8,
     description: []const u8,
+    /// JSON Schema 对象原文，原样嵌入请求体的 tools[].function.parameters。
+    /// 模型靠它知道参数长什么样——不带 tools 定义，模型根本不会调工具。
+    parameters_json: []const u8,
     ctx: *anyopaque,
     execute_fn: *const fn (ctx: *anyopaque, arena: std.mem.Allocator, args_json: []const u8) anyerror![]const u8,
 
@@ -74,10 +80,13 @@ pub const Tool = struct {
 
 pub const Provider = struct {
     ctx: *anyopaque,
-    complete_fn: *const fn (ctx: *anyopaque, arena: std.mem.Allocator, messages: []const Message) anyerror!AssistantTurn,
+    /// tools 必须传给 provider：真实请求要把工具定义发给模型。
+    /// 旧版 complete(messages) 不带 tools，是整个系列最大的设计缺口——
+    /// 请求体里没有工具定义，真实模型永远不会调工具，mock 还测不出来。
+    complete_fn: *const fn (ctx: *anyopaque, arena: std.mem.Allocator, messages: []const Message, tools: []const Tool) anyerror!AssistantTurn,
 
-    pub fn complete(self: Provider, arena: std.mem.Allocator, messages: []const Message) !AssistantTurn {
-        return self.complete_fn(self.ctx, arena, messages);
+    pub fn complete(self: Provider, arena: std.mem.Allocator, messages: []const Message, tools: []const Tool) !AssistantTurn {
+        return self.complete_fn(self.ctx, arena, messages, tools);
     }
 };
 
@@ -93,93 +102,88 @@ pub const Event = union(enum) {
 
 # [4. 有界 Agent Loop]($heading.id("loop"))
 
-整个 Agent 循环的核心其实不到 50 行，但藏着三个很关键的工程决定：
+整个 Agent 循环的核心其实不大，但边界必须想全，旧版只想了第一条：
 
-1. **必须有 `max_steps` 上限**：防止模型陷入死循环烧光 token；
-2. **工具报错不中断整个循环**：无论是未知工具还是执行失败，都把错误文本作为 `.tool` 消息喂回给模型，让模型有机会自我修正；
-3. **统一用 `arena` 承载本轮消息与工具结果**：整次运行结束一把释放，避免到处纠结谁 `free` 哪段 JSON 字符串。
+1. **轮数上限 `max_steps`**：防止模型陷入死循环烧光 token；
+2. **单轮 `tool_call` 数量上限**：`max_steps` 只限轮数，模型一轮返回一万个调用照样能把费用和副作用打爆；
+3. **工具输出截断上限**：输出原样进历史、每轮全量重发，不封顶上下文和费用是 O(n²) 膨胀；
+4. **turn 校验**：空 id、重复 id、空 name 直接拒绝；`finish_reason` 是 `length`/`content_filter` 说明输出被截断，其中的工具调用绝不执行；
+5. **历史一致性**：provider 出错或校验失败时本轮不追加任何消息；校验通过后先预留容量再追加 assistant + 全部 tool 结果，避免 OOM 留下「有 `tool_calls` 没 tool 结果」的残缺历史——那种历史发给真实 API 直接 400；
+6. **工具报错不中断循环**：未知工具、执行失败都把错误文本作为 `.tool` 消息喂回模型，让它自我修正；
+7. **统一用 `arena`** 承载本轮消息与工具结果，整次运行结束一把释放（代价是长会话内存只涨不放，CLI 层应按轮次重置 arena）。
 
 ```zig
-pub const LoopResult = struct {
-    turns: usize,
-    final_text: []const u8,
-    hit_limit: bool,
+pub const LoopConfig = struct {
+    max_steps: usize = 16,
+    max_tool_calls_per_turn: usize = 16,
+    max_tool_output_bytes: usize = 32 * 1024,
 };
 
-pub fn findTool(tools: []const Tool, name: []const u8) ?Tool {
-    for (tools) |t| {
-        if (std.mem.eql(u8, t.name, name)) return t;
+fn validateTurn(turn: AssistantTurn, cfg: LoopConfig) !void {
+    if (turn.finish_reason) |fr| {
+        if (std.mem.eql(u8, fr, "length")) return error.ResponseTruncated;
+        if (std.mem.eql(u8, fr, "content_filter")) return error.ContentFiltered;
     }
-    return null;
+    if (turn.tool_calls.len > cfg.max_tool_calls_per_turn) return error.TooManyToolCalls;
+    for (turn.tool_calls, 0..) |call, i| {
+        if (call.id.len == 0 or call.name.len == 0) return error.InvalidToolCall;
+        for (turn.tool_calls[0..i]) |prev| {
+            if (std.mem.eql(u8, prev.id, call.id)) return error.InvalidToolCall;
+        }
+    }
 }
+```
 
+循环主体（完整版见 `examples/src/mini_pi.zig` 的 `runAgentLoop`，这里节选骨架）：
+
+```zig
 pub fn runAgentLoop(
     arena: std.mem.Allocator,
     provider: Provider,
     tools: []const Tool,
     messages: *std.ArrayList(Message),
-    max_steps: usize,
+    cfg: LoopConfig,
     event_ctx: ?*anyopaque,
     on_event: ?*const fn (ctx: ?*anyopaque, ev: Event) void,
 ) !LoopResult {
     var last_text: []const u8 = "";
+    for (0..cfg.max_steps) |step| {
+        const turn = try provider.complete(arena, messages.items, tools);
+        try validateTurn(turn, cfg);
+        try messages.ensureUnusedCapacity(arena, 1 + turn.tool_calls.len);
 
-    for (0..max_steps) |step| {
-        const turn = try provider.complete(arena, messages.items);
-        if (turn.content.len > 0) {
-            last_text = turn.content;
-            if (on_event) |cb| cb(event_ctx, .{ .assistant_text = turn.content });
-        }
-
-        try messages.append(arena, .{
+        if (turn.content.len > 0) last_text = turn.content;
+        messages.appendAssumeCapacity(.{
             .role = .assistant,
             .content = turn.content,
             .tool_calls = turn.tool_calls,
         });
-
-        // 模型没有请求工具调用 → 本轮对话结束
         if (turn.tool_calls.len == 0) {
-            return .{
-                .turns = step + 1,
-                .final_text = last_text,
-                .hit_limit = false,
-            };
+            return .{ .turns = step + 1, .final_text = last_text, .hit_limit = false };
         }
 
         for (turn.tool_calls) |call| {
-            if (on_event) |cb| cb(event_ctx, .{ .tool_start = call });
-
             var is_error = false;
-            const output = if (findTool(tools, call.name)) |tool|
+            const raw = if (findTool(tools, call.name)) |tool|
                 tool.execute(arena, call.arguments_json) catch |err| blk: {
                     is_error = true;
                     break :blk try arena.print("tool error: {t}", .{err});
                 }
             else blk: {
                 is_error = true;
-                break :blk try arena.print("unknown tool: {s}", .{call.name});
+                break :blk try arena.print("unknown tool: {s}", .{call.name[0..@min(call.name.len, 64)]});
             };
-
-            if (on_event) |cb| cb(event_ctx, .{ .tool_done = .{
-                .id = call.id,
-                .output = output,
-                .is_error = is_error,
-            } });
-
-            try messages.append(arena, .{
+            const output = try truncateOutput(arena, raw, cfg.max_tool_output_bytes);
+            messages.appendAssumeCapacity(.{
                 .role = .tool,
                 .content = output,
                 .tool_call_id = call.id,
             });
         }
     }
-
-    if (on_event) |cb| cb(event_ctx, .{ .turn_limit = max_steps });
-    return .{
-        .turns = max_steps,
-        .final_text = last_text,
-        .hit_limit = true,
-    };
+    // hit_limit 时 final_text 只是中间文本，不是模型的最终答复，
+    // 调用方必须看 hit_limit 标志，别把 "checking..." 当结论。
+    return .{ .turns = cfg.max_steps, .final_text = last_text, .hit_limit = true };
 }
 ```
 
@@ -195,7 +199,9 @@ test "runAgentLoop executes multi-turn tool call with mock provider" {
 
     const MockProvider = struct {
         step: usize = 0,
-        fn complete(ctx: *anyopaque, a: std.mem.Allocator, msgs: []const Message) !AssistantTurn {
+        fn complete(ctx: *anyopaque, a: std.mem.Allocator, msgs: []const Message, tools: []const Tool) !AssistantTurn {
+            // provider 必须拿到工具定义，否则真实请求发不出 tools
+            try std.testing.expectEqual(@as(usize, 1), tools.len);
             const self: *@This() = @ptrCast(@alignCast(ctx));
             defer self.step += 1;
             if (self.step == 0) {
@@ -223,6 +229,7 @@ test "runAgentLoop executes multi-turn tool call with mock provider" {
     const tools = [_]Tool{.{
         .name = "echo",
         .description = "echo args",
+        .parameters_json = "{\"type\":\"object\"}",
         .ctx = &dummy,
         .execute_fn = EchoTool.run,
     }};
@@ -231,7 +238,7 @@ test "runAgentLoop executes multi-turn tool call with mock provider" {
     var msgs: std.ArrayList(Message) = .empty;
     try msgs.append(arena, .{ .role = .user, .content = "say hello" });
 
-    const res = try runAgentLoop(arena, provider, &tools, &msgs, 4, null, null);
+    const res = try runAgentLoop(arena, provider, &tools, &msgs, .{ .max_steps = 4 }, null, null);
     try std.testing.expect(!res.hit_limit);
     try std.testing.expectEqual(@as(usize, 2), res.turns);
     try std.testing.expectEqualStrings("done!", res.final_text);
@@ -239,4 +246,4 @@ test "runAgentLoop executes multi-turn tool call with mock provider" {
 }
 ```
 
-下一篇我们把真正的 **SSE 流式 LLM 客户端** 和 **工作区沙箱工具** 接进来。
+下一篇我们把真正的 **SSE 流式 LLM 客户端** 和**工作区工具**接进来——先把话说清：`read`/`write`/`edit` 是路径沙箱，`bash` 不是，它靠执行前确认保命。

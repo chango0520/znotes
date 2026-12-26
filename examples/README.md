@@ -32,8 +32,8 @@ zig test src/containers.zig    # 单个示例
 | `src/http_server.zig` | `content/projects/http-server.smd` | ✅ |
 | — | `content/syntax.smd` | ⏳ 速查片段为主，待整理 |
 | — | `content/advanced/build-zig.smd` | ⏳ 待建示例工程 |
-| — | `content/projects/http-server-prod.smd` | ⏳ 代码缺失较多，补全时一并建 |
-| — | `content/projects/mini-pi-*.smd`（三篇） | ⏳ 同上 |
+| `src/http_server_prod.zig` | `content/projects/http-server-prod.smd` | ✅ |
+| `src/mini_pi.zig` | `content/projects/mini-pi-*.smd`（三篇） | ✅ |
 
 ## 约定
 

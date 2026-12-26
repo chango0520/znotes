@@ -15,6 +15,8 @@ const example_files = [_][]const u8{
     "src/minigrep.zig",
     "src/tcp_echo.zig",
     "src/http_server.zig",
+    "src/http_server_prod.zig",
+    "src/mini_pi.zig",
 };
 
 pub fn build(b: *std.Build) void {

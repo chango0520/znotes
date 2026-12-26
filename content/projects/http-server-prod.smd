@@ -1,338 +1,247 @@
 ---
-.title = "生产化 HTTP 服务器：线程池背压、静态文件安全与优雅关闭",
-.description = "在迷你 HTTP 服务器基础上组装配置加载、有界队列 503 背压、防穿越静态文件、每请求 Arena 与 std.http.Client 端到端测试。",
+.title = "生产化 HTTP 服务器：超时、背压、静态文件安全与优雅关闭",
+.description = "固定线程池 + 有界队列 503 背压、watchdog 读/写超时、防穿越与 dotfile 拦截的静态文件、真正不挂死的优雅关闭，完整代码在 examples 并有真实端口 e2e 测试。",
 .date = .date("2026-12-24T18:34:00"),
 .layout = "doc.shtml",
 ---
 
-> 本篇全部代码与测试（含 `std.http.Client` 真实端口端到端测试）均已通过 `zig test` 验证（对应版本见标题徽章）。默认上下文：`const std = @import("std"); const Io = std.Io; const path = Io.Dir.path;`。
+> 完整可编译代码在仓库 `examples/src/http_server_prod.zig`（单文件，含真实端口端到端测试），CI 每次 push 都跑 `zig test` 验证（对应版本见标题徽章）。本篇代码块是节选，与示例关键部分一致。默认上下文：`const std = @import("std"); const Io = std.Io; const http = std.http;`。
+>
+> 先说清边界：这篇的「生产化」指**过载、慢连接、路径穿越、关机挂死**这四类演示代码最常见的死法都有了对策。它仍然没有 TLS、限流、访问日志轮转、Range/ETag、HTTP/2——已知限制在文末诚实列出，别拿它直接裸奔公网。
 
 # [1. 和「迷你 HTTP 服务器」有什么区别？]($heading.id("diff"))
 
-上一篇 [迷你 HTTP 服务器](/projects/http-server/) 只为了讲清一件事：**把 `std.http.Server` 放进 `*Io.Reader` / `*Io.Writer` 协议层，做到零端口单测**。这一篇是把前面学过的所有标准库零件**真正组装起来**：
+上一篇 [迷你 HTTP 服务器](/projects/http-server/) 只为了讲清一件事：**把 `std.http.Server` 放进 `*Io.Reader` / `*Io.Writer` 协议层，做到零端口单测**。这一篇把零件组装成一个能扛住真实客户端的服务：
 
-| 维度 | 迷你 HTTP 服务器（入门） | 生产化 HTTP 服务器（本篇） |
+| 维度 | 迷你 HTTP 服务器（入门） | 本篇 |
 |---|---|---|
-| 并发模型 | 一连接一线程 `spawn + detach` | 固定线程池 + 有界环形队列 **`BoundedQueue`** |
-| 过载保护 | 无限制开线程，易打爆内存/fd | `tryPush` 非阻塞拒收，秒回 **`503 Service Unavailable`** |
-| 配置管理 | 写死默认端口 `8080` | 复用 [fs-config](/stdlib/fs-config/)：`defaults` → JSON → 环境变量 |
-| 静态文件 | 无 | 路径穿越拦截 + **`resolve_beneath`** + MIME + 大小上限 |
-| 内存策略 | 栈上小 buffer | 每连接 **`ArenaAllocator`** + 请求间 `.reset(.retain_capacity)` |
-| 测试覆盖 | 仅协议层字符串单测 | 协议层单测 + **`std.http.Client` 随机端口真联调** + 优雅关闭 |
+| 并发模型 | 一连接一线程 `spawn + detach` | 固定线程池 + 有界队列 `BoundedQueue` |
+| 过载保护 | 无限制开线程 | `tryPush` 非阻塞拒收，回 `503` 且保证送达 |
+| 超时 | 无，慢连接永久占线程 | watchdog 统一读头/空闲/写超时 |
+| 配置 | 写死端口 | defaults → JSON → 环境变量，逐层范围校验 |
+| 静态文件 | 无 | 先解码再校验、拒 dotfile、`resolve_beneath`、大小上限 |
+| 内存 | 栈上小 buffer | 每连接 Arena，容量超阈值就 `free_all` |
+| 关闭 | 无 | 关监听、断活跃连接、join 全部线程，不挂死 |
+| 测试 | 协议层单测 | 真实随机端口 e2e（含慢连接、队列满、关机） |
 
-好消息是：**核心解耦思想一行没变**——`config.zig` 是纯函数与配置加载，`protocol.zig` 只看 `*Io.Reader` / `*Io.Writer` 和抽象 `Io.Dir`，`server.zig` 才碰 socket 和线程。
+核心解耦思想没变：配置与路径校验是纯函数，路由只看 method/target 和抽象 `Io.Dir`，socket 与线程只出现在服务器层。示例为了单文件可跑把它们放在一个文件里，段落注释标明了分层。
 
-# [2. 项目结构与请求流]($heading.id("arch"))
+# [2. 超时：没有它，背压只是把 503 发给正常用户]($heading.id("timeout"))
 
-```
-http-prod/
-└── src/
-    ├── config.zig     # ServerConfig、PartialConfig 合并、safeRelativePath、mimeType
-    ├── protocol.zig   # BoundedQueue、routeRequest、handleConnection、503 常量
-    └── server.zig     # HttpServer 线程池、accept 分发、优雅关闭与 e2e 测试
-```
+先讲最容易漏的一根支柱。固定线程池 + 有界队列解决的是「别崩」，不解决「别被占死」：4 个 worker 时只要 4 条慢连接（发一半请求头就停住），所有正常用户就只剩 503，而且永不恢复。**没有读/写 deadline，就不能叫生产化。**
 
-请求流转：
-
-1. `accept` 线程拿到新 `Io.net.Stream`，调用 `srv.dispatch(stream)`；
-2. 若服务正在停止或 `BoundedQueue` 已满，**立刻写出 `503` 并关闭连接**，绝不堵死 `accept`；
-3. worker 线程从队列取出连接，用独立的 `ArenaAllocator` 处理 keep-alive 上的多个请求，每轮结束 `reset(.retain_capacity)` 复用内存块。
-
-# [3. 配置加载与静态文件路径沙箱（`config.zig`）]($heading.id("config"))
-
-把配置和静态文件路径校验放在零网络的纯模块里。注意 `safeRelativePath` 的四道防线：去掉 query/fragment、拒绝空字节与反斜杠、拒绝编码穿越（`%2e`/`%2f`/`%5c`）、逐段拒绝 `.` / `..` / 空段：
+实现用一个 watchdog 线程 + 活跃连接登记表，统一覆盖读头超时、keep-alive 空闲超时、写超时：
 
 ```zig
-const std = @import("std");
-const Io = std.Io;
-const path = Io.Dir.path;
-
-pub const ServerConfig = struct {
-    port: u16 = 8080,
-    workers: u16 = 4,
-    queue_cap: usize = 64,
-    max_static_bytes: usize = 1024 * 1024,
-    static_root: []const u8 = "public",
+const Active = struct {
+    id: u64,
+    stream: Io.net.Stream,
+    deadline_ms: i64,
 };
 
-const PartialConfig = struct {
-    port: ?u16 = null,
-    workers: ?u16 = null,
-    queue_cap: ?usize = null,
-    max_static_bytes: ?usize = null,
-    static_root: ?[]const u8 = null,
-};
-
-pub fn loadFromFile(
-    arena: std.mem.Allocator,
-    io: Io,
-    dir: Io.Dir,
-    file_path: []const u8,
-    defaults: ServerConfig,
-) !ServerConfig {
-    const raw = dir.readFileAlloc(io, file_path, arena, .limited(64 * 1024)) catch |err| switch (err) {
-        error.FileNotFound => return defaults,
-        error.StreamTooLong => return error.ConfigTooLarge,
-        else => return err,
-    };
-
-    const parsed = try std.json.parseFromSlice(PartialConfig, arena, raw, .{
-        .ignore_unknown_fields = true,
-    });
-
-    var cfg = defaults;
-    if (parsed.value.port) |v| cfg.port = v;
-    if (parsed.value.workers) |v| {
-        if (v == 0) return error.InvalidWorkers;
-        cfg.workers = v;
+fn watchdogMain(self: *HttpServer) void {
+    while (!self.stopping.load(.acquire)) {
+        Io.sleep(self.io, .fromNanoseconds(25 * std.time.ns_per_ms), .awake) catch {};
+        const now = nowMs(self.io);
+        self.active_mutex.lockUncancelable(self.io);
+        for (self.active.items) |a| {
+            if (now >= a.deadline_ms) a.stream.shutdown(self.io, .both) catch {};
+        }
+        self.active_mutex.unlock(self.io);
     }
-    if (parsed.value.queue_cap) |v| {
-        if (v == 0) return error.InvalidQueueCap;
-        cfg.queue_cap = v;
-    }
-    if (parsed.value.max_static_bytes) |v| {
-        if (v == 0) return error.InvalidMaxBytes;
-        cfg.max_static_bytes = v;
-    }
-    if (parsed.value.static_root) |v| cfg.static_root = v;
-    return cfg;
 }
+```
 
-pub fn safeRelativePath(target: []const u8) ?[]const u8 {
+worker 在每个阶段开始前给自己的连接登记 deadline：
+
+```zig
+self.setDeadline(id, nowMs(self.io) + self.cfg.read_timeout_ms);
+var req = server.receiveHead() catch |err| switch (err) {
+    error.HttpHeadersOversize => { /* 回 431 */ },
+    error.HttpHeadersInvalid => { /* 回 400 */ },
+    else => return, // 连接关闭 / 被 watchdog 打断 / 截断
+};
+// ... 路由 ...
+self.setDeadline(id, nowMs(self.io) + self.cfg.write_timeout_ms);
+try req.respond(resp.body, .{ .status = resp.status, .extra_headers = headers });
+```
+
+到期后 `shutdown(.both)` 会让阻塞中的 `receiveHead`/`respond` 立刻以错误返回，worker 随即释放。测试里用 1 个 worker + 300ms 读超时验证：慢连接占住 worker 后，第二个正常请求必须在超时后拿到 200，而不是永远排队。
+
+两个细节：
+
+- 请求头上限就是 reader buffer 大小（示例 8192），超了 `receiveHead` 返回 `error.HttpHeadersOversize`，回 **431**；畸形请求回 **400**，而不是直接断连装死。
+- `req.respond` 内部会 `discardBody`，所以 POST 带 body 回 405 后 keep-alive 不会因为残留 body 错位——但这依赖 std 行为，值得知道而不是想当然。
+
+# [3. 配置校验：只查非零等于没查]($heading.id("config"))
+
+`workers: 60000` 会试图起六万线程，`queue_cap` 天文数字直接 alloc 失败，`max_static_bytes` 接近 `usize` 上限等于没有封顶，`static_root: "/"` 等于把整个文件系统挂出去。所以校验查的是**范围**：
+
+```zig
+pub fn validate(cfg: ServerConfig) ConfigError!void {
+    if (cfg.port == 0) return error.InvalidPort;
+    if (cfg.workers == 0 or cfg.workers > 64) return error.InvalidWorkers;
+    if (cfg.queue_cap == 0 or cfg.queue_cap > 4096) return error.InvalidQueueCap;
+    if (cfg.max_static_bytes == 0 or cfg.max_static_bytes > 64 * 1024 * 1024)
+        return error.InvalidMaxBytes;
+    if (cfg.read_timeout_ms < 100 or cfg.read_timeout_ms > 60_000) return error.InvalidTimeout;
+    if (cfg.write_timeout_ms < 100 or cfg.write_timeout_ms > 60_000) return error.InvalidTimeout;
+    if (cfg.static_root.len == 0) return error.InvalidStaticRoot;
+    if (std.mem.eql(u8, cfg.static_root, "/") or std.mem.eql(u8, cfg.static_root, "."))
+        return error.InvalidStaticRoot;
+    var it = std.mem.splitScalar(u8, cfg.static_root, '/');
+    while (it.next()) |seg| {
+        if (std.mem.eql(u8, seg, "..")) return error.InvalidStaticRoot;
+    }
+}
+```
+
+另外两个静默失败的坑：
+
+- **未知字段不忽略**：`ignore_unknown_fields = true` 会让 `wokers` 这种拼写错误被悄悄吞掉，运维以为限流生效其实没有。示例用默认的严格模式，拼错直接报错。
+- **配置文件不存在不静默用默认值**：`loadFromFile` 把 `error.FileNotFound` 抛给调用方；只有「没显式指定路径、用默认 config.json」时 main 才打一行日志后用默认值。路径写错 = 明确报错，而不是以默认端口裸奔。
+- 环境变量层先解析到临时副本、校验通过再提交，避免半更新配置（同 [fs-config](/stdlib/fs-config/) 的做法）。
+
+# [4. 静态文件：先解码，再校验，拒 dotfile]($heading.id("static"))
+
+路径校验的顺序不能反：**先百分号解码，再逐段校验**。只拒不解码虽然安全，但合法的 `%20`、中文文件名一律 404，是以功能残缺换安全；先解码后校验则两者兼得，`%2e%2e%2f` 也无处遁形：
+
+```zig
+pub fn safeRelativePath(arena: std.mem.Allocator, target: []const u8) !?[]const u8 {
     const end_q = std.mem.findScalar(u8, target, '?') orelse target.len;
-    const end_h = std.mem.findScalar(u8, target[0..end_q], '#') orelse end_q;
-    const clean = target[0..end_h];
-
+    const clean = target[0..end_q]; // query 不参与路径
     if (clean.len == 0 or clean[0] != '/') return null;
-    if (std.mem.findScalar(u8, clean, 0) != null) return null;
-    if (std.mem.findScalar(u8, clean, '\\') != null) return null;
-    if (std.ascii.findIgnoreCase(clean, "%2e") != null) return null;
-    if (std.ascii.findIgnoreCase(clean, "%2f") != null) return null;
-    if (std.ascii.findIgnoreCase(clean, "%5c") != null) return null;
 
-    if (std.mem.eql(u8, clean, "/")) return "index.html";
-    const rel = clean[1..];
-    if (rel.len == 0 or rel[0] == '/') return null;
+    const decoded = try arena.dupe(u8, clean);
+    // 手写严格解码:畸形 % 序列直接拒绝(std 的 percentDecode 不报错)
+    // ... 解码循环见 examples ...
+    const rel_full = decoded[0..w];
+    if (std.mem.findScalar(u8, rel_full, 0) != null) return null; // 空字节
+    if (std.mem.findScalar(u8, rel_full, '\\') != null) return null; // 反斜杠
+
+    const is_dir = rel_full[rel_full.len - 1] == '/';
+    const rel = std.mem.trim(u8, rel_full, "/");
+    if (rel.len == 0) return "index.html";
 
     var it = std.mem.splitScalar(u8, rel, '/');
     while (it.next()) |seg| {
-        if (seg.len == 0 or std.mem.eql(u8, seg, ".") or std.mem.eql(u8, seg, "..")) {
-            return null;
-        }
+        if (seg.len == 0) return null; // "//" 双斜杠
+        if (seg[0] == '.') return null; // "."、".."、".env"、".git" 全拦
     }
+    if (is_dir) return try std.mem.concat(arena, u8, &.{ rel, "/index.html" });
     return rel;
 }
-
-pub fn mimeType(file_path: []const u8) []const u8 {
-    const ext = path.extension(file_path);
-    if (std.mem.eql(u8, ext, ".html") or std.mem.eql(u8, ext, ".htm")) return "text/html; charset=utf-8";
-    if (std.mem.eql(u8, ext, ".css")) return "text/css; charset=utf-8";
-    if (std.mem.eql(u8, ext, ".js")) return "application/javascript; charset=utf-8";
-    if (std.mem.eql(u8, ext, ".json")) return "application/json; charset=utf-8";
-    if (std.mem.eql(u8, ext, ".txt")) return "text/plain; charset=utf-8";
-    if (std.mem.eql(u8, ext, ".svg")) return "image/svg+xml";
-    if (std.mem.eql(u8, ext, ".png")) return "image/png";
-    return "application/octet-stream";
-}
 ```
 
-> 这里让 `loadFromFile` 直接吃 `arena`，这样哪怕 JSON 里包含 `static_root` 这类字符串切片，也不用额外 `dupe` 一次就能安全返回。
+注意最后那条：只拦 `..` 时，`/.env`、`/.git/config` 畅通无阻——只要 static_root 配置稍有偏差，密钥和源码全暴露。**一切以 `.` 开头的段都拒**，这是生产静态服务的底线。
 
-# [4. 有界队列背压与协议层（`protocol.zig`）]($heading.id("protocol"))
+打开文件时再叠 `.resolve_beneath = true` 作为第二道：它在支持的平台上拦符号链接逃逸，但这是平台相关的额外保护，不能只靠它，词法校验才是第一道。响应侧的细节：
 
-相比 [数据结构篇](/stdlib/data-structures/) 里的阻塞版 `TaskQueue`，HTTP 服务更需要**非阻塞的 `tryPush`**：队列满时立刻返回 `false` 让外层回 `503`，防止 `accept` 线程被卡死；worker 侧用 `popOrClose()` 在关闭且排空后返回 `null` 自然退出：
+- 扩展名大小写不敏感（`.HTML` 也是 text/html）；
+- 带 `x-content-type-options: nosniff`；
+- `.svg` 同源直出带 `content-security-policy: default-src 'none'; sandbox`——nosniff 挡不住用户上传 SVG 的存储型 XSS，CSP 才挡；
+- 整文件入内存并用 `.limited(max_static_bytes)` 封顶，超了回 413；目录路径映射 `index.html`，不存在回 404。
 
-```zig
-pub fn BoundedQueue(comptime T: type) type {
-    return struct {
-        const Self = @This();
+路由层还有两个小规矩：query string 不影响路由（`/health?x=1` 必须 200，健康检查常带参数），405 响应必须带 `Allow: GET, HEAD`（RFC 9110 的 MUST）。
 
-        io: Io,
-        allocator: std.mem.Allocator,
-        mutex: Io.Mutex = .init,
-        not_empty: Io.Condition = .init,
-        buf: []T,
-        head: usize = 0,
-        tail: usize = 0,
-        len: usize = 0,
-        closed: bool = false,
+# [5. 背压 503：要送达，也不能堵 accept]($heading.id("backpressure"))
 
-        pub fn init(io: Io, allocator: std.mem.Allocator, capacity: usize) !Self {
-            if (capacity == 0) return error.InvalidCapacity;
-            return .{ .io = io, .allocator = allocator, .buf = try allocator.alloc(T, capacity) };
-        }
+队列满时回 503 有两个隐形坑：
 
-        pub fn deinit(self: *Self) void {
-            self.allocator.free(self.buf);
-            self.* = undefined;
-        }
-
-        pub fn tryPush(self: *Self, item: T) bool {
-            self.mutex.lockUncancelable(self.io);
-            defer self.mutex.unlock(self.io);
-            if (self.closed or self.len == self.buf.len) return false;
-
-            self.buf[self.tail] = item;
-            self.tail = (self.tail + 1) % self.buf.len;
-            self.len += 1;
-            self.not_empty.signal(self.io);
-            return true;
-        }
-
-        pub fn popOrClose(self: *Self) ?T {
-            self.mutex.lockUncancelable(self.io);
-            defer self.mutex.unlock(self.io);
-
-            while (self.len == 0 and !self.closed) {
-                self.not_empty.waitUncancelable(self.io, &self.mutex);
-            }
-            if (self.len == 0 and self.closed) return null;
-
-            const item = self.buf[self.head];
-            self.head = (self.head + 1) % self.buf.len;
-            self.len -= 1;
-            return item;
-        }
-
-        pub fn close(self: *Self) void {
-            self.mutex.lockUncancelable(self.io);
-            self.closed = true;
-            self.not_empty.broadcast(self.io);
-            self.mutex.unlock(self.io);
-        }
-    };
-}
-```
-
-协议层在打开静态文件时加上 **`.resolve_beneath = true`** 与路径校验构成双保险，并用 `allocRemaining(arena, .limited(max_static_bytes))` 封顶响应体大小：
+1. **RST 吞响应**：客户端已发出的请求数据还躺在接收缓冲里没读就 `close`，内核会发 RST，客户端常看到 connection reset 而不是 503。解法是先排空请求头再写响应。
+2. **堵死 accept**：在 accept 线程里同步写+排空，慢客户端就能堵住分发。解法是拒收放到独立线程。
 
 ```zig
-const file = dir.openFile(io, rel, .{ .resolve_beneath = true }) catch |err| switch (err) {
-    error.FileNotFound, error.IsDir => return .{ .status = .not_found, .body = "not found\n" },
-    error.AccessDenied => return .{ .status = .forbidden, .body = "forbidden\n" },
-    else => return .{ .status = .internal_server_error, .body = "read failed\n" },
-};
-defer file.close(io);
-
-var rbuf: [4096]u8 = undefined;
-var fr = file.reader(io, &rbuf);
-const body = fr.interface.allocRemaining(arena, .limited(max_static_bytes)) catch |err| switch (err) {
-    error.StreamTooLong => return .{ .status = .payload_too_large, .body = "file too large\n" },
-    else => return .{ .status = .internal_server_error, .body = "read failed\n" },
-};
-```
-
-每连接循环里把 `ArenaAllocator` 放在 `while` 外面，每处理完一个请求就 `defer _ = req_arena.reset(.retain_capacity)`，兼顾零泄漏和少系统调用：
-
-```zig
-pub fn handleConnection(
-    base_gpa: std.mem.Allocator,
-    io: Io,
-    static_dir: ?Io.Dir,
-    max_static_bytes: usize,
-    reader: *Io.Reader,
-    writer: *Io.Writer,
-) !void {
-    var server = http.Server.init(reader, writer);
-    var req_arena: std.heap.ArenaAllocator = .init(base_gpa);
-    defer req_arena.deinit();
-
-    while (true) {
-        defer _ = req_arena.reset(.retain_capacity);
-
-        var req = server.receiveHead() catch |err| switch (err) {
-            error.HttpConnectionClosing => return,
-            else => return err,
-        };
-
-        const resp = routeRequest(
-            req_arena.allocator(),
-            io,
-            static_dir,
-            max_static_bytes,
-            req.head.method,
-            req.head.target,
-        );
-
-        const headers = [_]http.Header{
-            .{ .name = "content-type", .value = resp.content_type },
-            .{ .name = "x-content-type-options", .value = "nosniff" },
-        };
-        try req.respond(resp.body, .{
-            .status = resp.status,
-            .extra_headers = &headers,
-        });
-
-        if (!req.head.keep_alive) return;
-    }
-}
-```
-
-> 响应头里顺手带了 `x-content-type-options: nosniff`，防止浏览器把文本或上传内容误判成可执行脚本。
-
-# [5. 线程池分发、503 拒收与优雅关闭（`server.zig`）]($heading.id("server"))
-
-`dispatch` 用 `stream.writer` 写出 `503` 后务必 `flush()` 再 `close(io)`（`Io.net.Stream` 上没有直接的 `writeAll` 方法）：
-
-```zig
-pub const ServiceUnavailableResponse =
-    "HTTP/1.1 503 Service Unavailable\r\n" ++
-    "content-type: text/plain; charset=utf-8\r\n" ++
-    "content-length: 12\r\n" ++
-    "connection: close\r\n\r\n" ++
-    "server busy\n";
-
-pub fn dispatch(self: *HttpServer, stream: Io.net.Stream) void {
-    if (self.stopping.load(.acquire) or !self.queue.tryPush(stream)) {
-        var wbuf: [256]u8 = undefined;
-        var sw = stream.writer(self.io, &wbuf);
-        sw.interface.writeAll(protocol.ServiceUnavailableResponse) catch {};
-        sw.interface.flush() catch {};
+fn dispatch(self: *HttpServer, stream: Io.net.Stream) void {
+    if (!self.stopping.load(.acquire) and self.queue.tryPush(stream)) return;
+    const t = std.Thread.spawn(.{}, rejectMain, .{ self, stream }) catch {
         stream.close(self.io);
-    }
+        return;
+    };
+    t.detach();
 }
 
-pub fn shutdown(self: *HttpServer) void {
-    self.stopping.store(true, .release);
-    self.queue.close();
-    for (self.workers.items) |t| t.join();
-    self.workers.clearRetainingCapacity();
+fn rejectMain(self: *HttpServer, stream: Io.net.Stream) void {
+    defer stream.close(self.io);
+    const id = self.register(stream, nowMs(self.io) + 500);
+    defer self.unregister(id);
+    // 先排空请求头(找 \r\n\r\n,watchdog 500ms 兜底),再写 503
+    // ... 排空循环见 examples,注意用 fillMore 做单次底层读 ...
+    self.setDeadline(id, nowMs(self.io) + 1000);
+    var wbuf: [256]u8 = undefined;
+    var sw = stream.writer(self.io, &wbuf);
+    sw.interface.writeAll(service_unavailable_response) catch return;
+    sw.interface.flush() catch return;
+    stream.shutdown(self.io, .send) catch {};
 }
 ```
 
-# [6. 端到端测试：`std.http.Client` + 随机端口 `0`]($heading.id("e2e"))
+排空时有个实测踩到的坑：`Io.Reader.readSliceShort` 会试图**填满整个 buffer** 才返回，拿它排空会一直阻塞到 watchdog 超时、把 socket shutdown 掉，503 就再也写不出去了。排空要用 `fillMore()`（单次底层读）+ `buffered()`。
 
-单测端口绑定 `127.0.0.1:0` 让内核自动挑空闲端口，再用 `listener.socket.address.getPort()` 读回真实端口号，CI 并行跑也不会撞端口：
+accept 循环本身也要防自旋：fd 耗尽（EMFILE）时 `continue` 立刻重试是 100% CPU 空转 + 日志刷屏，恰好在被连接打爆时放大 DoS。示例对 accept 错误做指数退避（10ms → 1s），`ConnectionAborted` 直接继续，`SocketNotListening`（被 shutdown 唤醒）退出。
+
+# [6. 优雅关闭：顺序对了才不挂死]($heading.id("shutdown"))
+
+只设标志 + 关队列 + join worker 是不够的：worker 若正阻塞在闲置 keep-alive 连接的 `receiveHead` 上，永远不醒，shutdown 无限等待。正确顺序：
 
 ```zig
-var addr = try Io.net.IpAddress.parseIp4("127.0.0.1", 0);
-var listener = try addr.listen(io, .{ .reuse_address = true });
-defer listener.deinit(io);
-const port = listener.socket.address.getPort();
-
-// ... 启动 HttpServer worker 与接收 2 个连接的 accept 线程 ...
-
-var client: std.http.Client = .{ .allocator = gpa, .io = io };
-defer client.deinit();
-
-var url_buf: [128]u8 = undefined;
-const url_health = try std.mem.print(&url_buf, "http://127.0.0.1:{d}/health", .{port});
-var body_aw: Io.Writer.Allocating = .init(gpa);
-defer body_aw.deinit();
-
-const res1 = try client.fetch(.{
-    .location = .{ .url = url_health },
-    .keep_alive = false, // 防止连接池复用导致等待第 2 次 accept 的测试线程挂死
-    .response_writer = &body_aw.writer,
-});
-try std.testing.expectEqual(std.http.Status.ok, res1.status);
-try std.testing.expectEqualStrings("ok\n", body_aw.written());
+pub fn shutdown(self: *HttpServer) void {
+    if (self.stopping.swap(true, .acq_rel)) return;
+    // 1. shutdown 监听 socket,唤醒阻塞中的 accept
+    const listener_stream: Io.net.Stream = .{ .socket = self.listener.socket };
+    listener_stream.shutdown(self.io, .both) catch {};
+    // 2. 关队列,唤醒等任务的 worker
+    self.queue.close();
+    // 3. shutdown 所有活跃连接,唤醒阻塞在 receiveHead/respond 的 worker
+    self.shutdownActive();
+    // 4. join 全部线程
+    if (self.accept_thread) |t| t.join();
+    for (self.workers) |t| t.join();
+    // 5. 排队中没被取走的连接统一关闭(不排空处理,否则每个都可能拖到超时)
+    self.queue.drain(self.io, struct {
+        fn close(io: Io, s: Io.net.Stream) void { s.close(io); }
+    }.close);
+    if (self.watchdog_thread) |t| t.join();
+}
 ```
 
-# [7. 踩坑预警]($heading.id("pitfalls"))
+注意队列 `popOrClose` 在关闭后**立即返回 null、不排空**：排队连接由第 5 步统一关闭。逐个处理排队连接听起来更「优雅」，实际上每个都可能阻塞到读超时，关闭时间不可控。
 
-1. **端到端测试被 keep-alive 卡死**：`std.http.Client.fetch` 默认会复用 HTTP/1.1 连接；如果测试服务端固定 `accept` N 次，客户端没设 `.keep_alive = false` 就会永远等不到第 2 个连接。
-2. **`Io.net.Stream` 没有 `writeAll`**：回写原始 503 响应时先包装成 `stream.writer(io, &wbuf)`，写完记得 `flush()` 再 `close()`。
-3. **只拦 `..` 不够**：Windows 分隔符 `\`、百分号编码 `%2e%2e`、空字节 `\x00` 都要在校验层拦掉，再叠加上 `.resolve_beneath = true`。
-4. **队列满别阻塞 `accept`**：如果用阻塞 `push`，慢请求会把整个端口积压队列拖死，客户端连 503 都收不到。
-5. **优雅关闭顺序**：先设 `stopping = true` → `queue.close()` 广播唤醒所有 worker → 全部 `join()` → 最后再释放队列内存和监听句柄。
+测试专门覆盖了这个场景：keep-alive 连接拿到响应后不关（worker 阻塞在下一次 `receiveHead`），`shutdown()` 必须在 2 秒内返回。
+
+每请求 Arena 也有个代价要讲清：`reset(.retain_capacity)` 会让一个大文件把 worker 的 arena 永久撑大。示例的策略是容量 ≤256KiB 就 retain 复用，超过就 `free_all`，把常驻内存封顶。
+
+# [7. 端到端测试：真实端口，全部带 deadline]($heading.id("e2e"))
+
+示例的测试全部走真实 socket（`127.0.0.1:0` 随机端口，CI 并行不撞），且每个等待都有 deadline 守卫——服务端有 bug 时测试**失败**而不是挂死 CI：
+
+| 测试 | 覆盖 |
+|---|---|
+| config validation and strict loading | 范围校验、缺失文件报错、未知字段报错 |
+| safeRelativePath decode-then-validate | %20/中文可达、dotfile/穿越/畸形编码拒绝 |
+| e2e routes, static sandbox, errors | query 路由、index、dotfile 403 不泄露、svg CSP、405+Allow、400、431、`std.http.Client` 联调 |
+| slow connection times out and frees worker | 慢连接超时后 worker 释放 |
+| queue full returns 503 that reaches client | 队列满 503 完整送达（不是 RST） |
+| graceful shutdown with idle keep-alive | 闲置 keep-alive 下 shutdown 不挂死 |
+
+`std.http.Client.fetch` 联调时记得 `.keep_alive = false`，否则连接池复用会让固定 accept 次数的测试线程等不到下一个连接。
+
+# [8. 已知限制]($heading.id("limits"))
+
+诚实清单，补齐前不要裸奔公网：
+
+- **无 TLS**：明文 HTTP，前面要挂反向代理或自己接 TLS 库；
+- **无 IP 级限流/连接数配额**：背压只保进程不崩，单 IP 仍可占满队列；
+- **静态文件整文件入内存**：无 Range、无 ETag/缓存头，HEAD 也全量读；
+- **无访问日志与指标**：只有 `std.log` 的零星告警；
+- **信号处理未接**：main 阻塞在 accept 线程，真实服务应接 SIGINT/SIGTERM 后调 `shutdown()`；
+- **拒收线程无上限**：极端连接洪泛下每条拒收起一个线程，生产版应给拒收也设配额。
+
+# [9. 踩坑预警]($heading.id("pitfalls"))
+
+1. **背压 ≠ 抗慢连接**：没有读/写 deadline，慢连接占死 worker 后 503 只会发给正常用户。
+2. **503 要先排空再写**：未读数据 + close = RST，客户端收不到你的 503；排空别用 `readSliceShort`（填满 buffer 才返回）。
+3. **先解码再校验**：顺序反了，要么编码穿越漏过去，要么合法文件名全 404；dotfile 段必须全拒。
+4. **关闭要断活跃连接**：只关队列 join 不到阻塞在 `receiveHead` 的 worker。
+5. **配置静默失败最危险**：未知字段、文件缺失、范围不校验，都是「以为生效其实没有」。
+6. **accept 出错要退避**：fd 耗尽时自旋重试是给 DoS 添柴。
