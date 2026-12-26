@@ -1,0 +1,45 @@
+# examples/
+
+每篇笔记的代码在这里都有一个**真实可编译、可测试**的对应文件，
+让「已通过 `zig test` 验证」从口号变成可复现的事实。
+CI（`.github/workflows/ci.yml`）会在每次 push / PR 时全量跑一遍。
+
+## 怎么跑
+
+需要 Zig 0.17.1（与站点版本徽章一致，见 `zine.ziggy` 的 `.custom.zig_version`）。
+
+```sh
+cd examples
+zig build test --summary all   # 全部示例
+zig test src/containers.zig    # 单个示例
+```
+
+## 对照表
+
+| 示例文件 | 对应笔记 | 状态 |
+|---|---|---|
+| `src/allocators.zig` | `content/stdlib/allocators.smd` | ✅ |
+| `src/containers.zig` | `content/stdlib/containers.smd` | ✅ |
+| `src/errors_logging.zig` | `content/stdlib/errors-logging.smd` | ✅ |
+| `src/io.zig` | `content/stdlib/io.smd` | ✅（原文无 test，补了 3 个） |
+| `src/testing.zig` | `content/stdlib/testing.smd` | ✅ |
+| `src/fs_config.zig` | `content/stdlib/fs-config.smd` | ✅ |
+| `src/concurrency.zig` | `content/stdlib/concurrency.smd` | ✅ |
+| `src/data_structures.zig` | `content/stdlib/data-structures.smd` | ✅ |
+| `src/comptime.zig` | `content/advanced/comptime.smd` | ✅ |
+| `src/minigrep.zig` | `content/projects/minigrep.smd` | ✅ |
+| `src/tcp_echo.zig` | `content/projects/tcp-echo.smd` | ✅（原文缺 main，补了胶水并标注） |
+| `src/http_server.zig` | `content/projects/http-server.smd` | ✅ |
+| — | `content/syntax.smd` | ⏳ 速查片段为主，待整理 |
+| — | `content/advanced/build-zig.smd` | ⏳ 待建示例工程 |
+| — | `content/projects/http-server-prod.smd` | ⏳ 代码缺失较多，补全时一并建 |
+| — | `content/projects/mini-pi-*.smd`（三篇） | ⏳ 同上 |
+
+## 约定
+
+- 示例忠实于文章代码：只做组装（补默认上下文、去重复 import、
+  分文件合并、main 改 test），不发明新功能。
+- 文章代码有 bug 时，示例里做最小修复并用 `【示例修复】` 注释标明，
+  同时回头修文章，不要让两者长期脱节。
+- 文章正文表述与事实不符之处，先记在对应示例文件头注释里，修文时一并处理。
+- 新增笔记：先在这里写出能跑的示例并加进 `build.zig` 的列表，再写文章。

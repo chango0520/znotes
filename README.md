@@ -36,6 +36,8 @@ assets/
   style.css                   # 浅色/深色双主题 + 语法高亮配色
   main.js                     # 主题切换、抽屉菜单、代码复制、目录高亮
 .github/workflows/deploy.yml  # push 到 main 自动构建并部署 Pages
+.github/workflows/ci.yml      # push/PR 时跑 examples 测试 + 站点构建检查
+examples/                     # 每篇笔记的可编译示例（zig build test 全量验证，见 examples/README.md）
 ```
 
 ## 统一版本管理
