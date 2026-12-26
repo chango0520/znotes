@@ -15,8 +15,8 @@ Zig 没有 GC，但也不是让你到处手写 `malloc/free`——它的解法�
 |---|---|---|
 | `init.gpa` / `SafeAllocator` | 生命周期不整齐、长期存活的数据；调试查泄漏 | 每次 `alloc`/`create` 配对 `free`/`destroy` |
 | `ArenaAllocator` | **一批对象同生共死**（一次 HTTP 请求、解析一棵 AST） | 结束时一个 `arena.deinit()` 全清 |
-| `FixedBufferAllocator` | 栈上/静态小缓冲，热路径或嵌入式零系统调用 | 无需逐个释放（丢弃栈帧即可） |
-| `BufferFirstAllocator` | 优先用栈缓冲，不够时自动回退到堆分配器 | 仍需按回退分配器规则 `free` 或整体清理 |
+| `FixedBufferAllocator` | 栈上/静态小缓冲，热路径或嵌入式零系统调用 | 一般无需逐个释放（丢弃缓冲即可）；只有释放最近一次分配才能回收空间 |
+| `BufferFirstAllocator` | 优先用栈缓冲，不够时自动回退到堆分配器 | 每次分配都通过它逐个 `free`，没有「整体清理」 |
 | `std.testing.allocator` | 单元测试专用，自带泄漏检测 | 测完自动报泄漏并让测试失败 |
 
 # [2. `SafeAllocator`：开发期抓泄漏神器]($heading.id("safe"))
@@ -40,7 +40,7 @@ test "SafeAllocator leak check" {
 }
 ```
 
-> **版本变更提示**：Zig 0.17 起 `std.heap.DebugAllocator` 已被标记弃用（更早版本叫 `GeneralPurposeAllocator`），推荐统一改用 `std.heap.SafeAllocator`；且它始终是线程安全的，仅适合开发调试查错（性能较低，不复用已释放内存），上线用 `init.gpa` 自动切换即可。
+> **版本变更提示**：Zig 0.17 起 `std.heap.DebugAllocator` 已被标记弃用（更早版本叫 `GeneralPurposeAllocator`），推荐统一改用 `std.heap.SafeAllocator`；它始终是线程安全的。取舍在于性能：它带安全检查、不复用已释放内存，比普通分配器慢，所以热路径上慎用；但它不是「只能调试」——safe 构建下 `init.gpa` 本身就是它，生产环境跑 ReleaseSafe 时用的正是这一套。日常直接用 `init.gpa`，让构建模式替你选即可。
 
 # [3. `ArenaAllocator`：一把梭释放的快乐]($heading.id("arena"))
 
@@ -60,10 +60,11 @@ test "ArenaAllocator batch free" {
 
     // 若是在循环里复用（如每轮请求）：保留底层块，减少向系统反复申请
     _ = arena.reset(.retain_capacity);
+    // 注意: reset 之后 s1/s2 全部失效, 不能再读; 下一轮重新申请
 }
 ```
 
-> 在 `main(init)` 中已经内置了一个进程级 `init.arena.allocator()`，整个程序退出时由 OS 回收，**不要手动对它调 `deinit()`**。
+> 在 `main(init)` 中已经内置了一个进程级 `init.arena.allocator()`，整个程序退出时由运行时统一清理，**不要手动对它调 `deinit()`**。线程安全方面分清三者：`init.gpa` 和 `init.arena` 文档标注为线程安全，可以跨线程共享；`init.environ_map` 不是，别在多线程里并发读写它。自己建的 `ArenaAllocator` 默认也不是线程安全的，每个线程一份或自己加锁。
 
 # [4. `FixedBufferAllocator` 与 `BufferFirstAllocator`]($heading.id("fba"))
 
@@ -84,6 +85,8 @@ test "FixedBufferAllocator no heap" {
 }
 ```
 
+`FixedBufferAllocator` 的释放规则很原始：只有释放**最近一次**分配才能把空间还回来（内部就是个偏移指针往回退），释放更早的分配什么都不回收；默认的 `allocator()` 接口也不是线程安全的（需要时用 `threadSafeAllocator()`）。所以它适合「整批申请、整批丢弃」，不适合长生命周期的反复 alloc/free。
+
 如果“大多数情况栈上放得下，偶尔超长允许回退到堆”，用 Zig 0.17 新增的 `BufferFirstAllocator`（取代已移除的 `stackFallback`）：
 
 ```zig
@@ -92,11 +95,23 @@ test "BufferFirstAllocator stack then heap" {
     var bfa: std.heap.BufferFirstAllocator = .init(&stack_buf, std.testing.allocator);
     const a = bfa.allocator();
 
+    // 小分配落在栈缓冲内
     const small = try a.alloc(u8, 16);
     defer a.free(small);
-    try std.testing.expectEqual(@as(usize, 16), small.len);
+    try std.testing.expect(@intFromPtr(small.ptr) >= @intFromPtr(&stack_buf));
+    try std.testing.expect(@intFromPtr(small.ptr) < @intFromPtr(&stack_buf) + stack_buf.len);
+
+    // 超过栈缓冲的大分配回退到堆, 指针落在缓冲之外
+    const big = try a.alloc(u8, 256);
+    defer a.free(big);
+    try std.testing.expect(@intFromPtr(big.ptr) < @intFromPtr(&stack_buf) or
+        @intFromPtr(big.ptr) >= @intFromPtr(&stack_buf) + stack_buf.len);
+    @memset(big, 'B');
+    try std.testing.expectEqual(@as(u8, 'B'), big[255]);
 }
 ```
+
+释放时没有「整体清理」这回事：**每次分配都要通过同一个 `BufferFirstAllocator` 逐个 `free`**。落在栈缓冲内的分配 `free` 起来很廉价，但回退到堆的那部分不 `free` 就是实打实的泄漏——你并不知道哪次分配落在哪边，所以无条件都 `free`。
 
 # [5. 所有权惯例与踩坑]($heading.id("ownership"))
 

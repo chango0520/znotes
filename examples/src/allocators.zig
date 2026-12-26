@@ -30,6 +30,7 @@ test "ArenaAllocator batch free" {
 
     // 若是在循环里复用（如每轮请求）：保留底层块，减少向系统反复申请
     _ = arena.reset(.retain_capacity);
+    // 注意: reset 之后 s1/s2 全部失效, 不能再读; 下一轮重新申请
 }
 
 test "FixedBufferAllocator no heap" {
@@ -50,9 +51,19 @@ test "BufferFirstAllocator stack then heap" {
     var bfa: std.heap.BufferFirstAllocator = .init(&stack_buf, std.testing.allocator);
     const a = bfa.allocator();
 
+    // 小分配落在栈缓冲内
     const small = try a.alloc(u8, 16);
     defer a.free(small);
-    try std.testing.expectEqual(@as(usize, 16), small.len);
+    try std.testing.expect(@intFromPtr(small.ptr) >= @intFromPtr(&stack_buf));
+    try std.testing.expect(@intFromPtr(small.ptr) < @intFromPtr(&stack_buf) + stack_buf.len);
+
+    // 超过栈缓冲的大分配回退到堆, 指针落在缓冲之外
+    const big = try a.alloc(u8, 256);
+    defer a.free(big);
+    try std.testing.expect(@intFromPtr(big.ptr) < @intFromPtr(&stack_buf) or
+        @intFromPtr(big.ptr) >= @intFromPtr(&stack_buf) + stack_buf.len);
+    @memset(big, 'B');
+    try std.testing.expectEqual(@as(u8, 'B'), big[255]);
 }
 
 // 惯例：返回值拥有堆内存时，函数名带上 Alloc 后缀，提醒调用方负责 free

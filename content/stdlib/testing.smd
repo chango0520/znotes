@@ -64,7 +64,9 @@ test "table driven parsePort" {
         .{ .input = "abc", .expected_error = error.InvalidCharacter },
     };
 
-    for (cases) |c| {
+    for (cases, 0..) |c, i| {
+        // 失败时把 case 序号和输入打出来, 否则只看到同一行断言, 不知道挂的是哪组
+        errdefer std.debug.print("case {d} failed: input=\"{s}\"\n", .{ i, c.input });
         if (c.expected_error) |expected_err| {
             try std.testing.expectError(expected_err, parsePort(c.input));
         } else {
@@ -74,7 +76,7 @@ test "table driven parsePort" {
 }
 ```
 
-错误 case 用 `?anyerror` 记录期望错误，成功 case 用 `?u16` 记录期望值。真挂了的时候，Zig 的断言输出会指出具体哪个 `expectError` / `expectEqual` 行失败。
+错误 case 用 `?anyerror` 记录期望错误，成功 case 用 `?u16` 记录期望值。注意断言输出只会指出失败的那行代码，所有 case 共用同一行——不加上面那句 `errdefer` 打印，挂的时候根本看不出是第几组输入。
 
 # [3. 内存流测 I/O：不碰磁盘]($heading.id("memory-io"))
 
@@ -200,7 +202,7 @@ zig build test --summary all
 ```
 
 1. **测试里用 `std.testing.allocator`，别用 `page_allocator`**：前者才会帮你抓泄漏和 double free。
-2. **测试之间不要共享可变全局状态**：否则并行或过滤执行时结果会互相污染。
+2. **测试之间不要共享可变全局状态**：默认 test runner 在同一进程里是顺序执行的，不存在并行污染；真正的坑是顺序依赖——A 改了全局状态、B 依赖它，用 `--test-filter` 单跑 B 或调整顺序结果就变了。`zig build test` 可以并行跑多个 test 进程（不同模块），但那也救不了进程内的状态耦合。
 3. **`tmpDir` 一定要 `defer tmp.cleanup()`**：即使断言失败也会清理；测试多了不至于堆满 `.zig-cache/tmp`。
 4. **`checkAllAllocationFailures` 的函数里必须有确定性分配**：不要把随机长度/缓存命中之类的逻辑混进去。
 5. **断言失败先看差异行号**：`expectEqualStrings` 会打印 expected/found 和首个不同字节的位置，比手写 `if` 高效得多。

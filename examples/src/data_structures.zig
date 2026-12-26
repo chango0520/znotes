@@ -216,15 +216,28 @@ test "TaskQueue producer consumer" {
         sum: *std.atomic.Value(u64),
 
         fn produce(ctx: *@This()) void {
+            // 无论正常塞完、被关闭还是被取消，退出前都 close，
+            // 否则消费者可能永久等在 not_empty 上。
+            defer ctx.queue.close();
             for (1..101) |i| {
-                ctx.queue.push(@intCast(i)) catch return;
+                ctx.queue.push(@intCast(i)) catch |err| switch (err) {
+                    error.QueueClosed, error.Canceled => return,
+                };
             }
-            ctx.queue.close();
         }
 
         fn consume(ctx: *@This()) void {
             while (true) {
-                const value = ctx.queue.pop() catch return;
+                const value = ctx.queue.pop() catch |err| switch (err) {
+                    // 正常排空结束
+                    error.QueueClosed => return,
+                    // 消费者被取消：close 唤醒可能堵在 not_full 的生产者，
+                    // 否则它会永久等待。别把 Canceled 和 QueueClosed 混为一谈。
+                    error.Canceled => {
+                        ctx.queue.close();
+                        return;
+                    },
+                };
                 _ = ctx.sum.fetchAdd(value, .monotonic);
             }
         }

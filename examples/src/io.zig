@@ -7,8 +7,6 @@
 //!   目录由 cwd 改为 tmpDir (避免在仓库根目录建/删文件, 逻辑不变),
 //!   按行打印改为收集断言;
 //! - 第 5 节目录遍历片段包成 test: 遍历 tmpDir 并断言条目, 代替打印。
-//! 注意: 文章未提 takeDelimiter 行长受 reader buffer 上限约束 (超长行
-//! error.StreamTooLong), 示例 rbuf 仅 256 字节 (见报告)。
 
 const std = @import("std");
 const Io = std.Io;
@@ -18,12 +16,14 @@ pub fn stdoutDemo(io: Io) !void {
     // 1) 无缓冲直写：适合一次性吐出字符串
     try Io.File.stdout().writeStreamingAll(io, "hello raw\n");
 
-    // 2) 带缓冲格式化输出：对 stdout/stderr/管道推荐用 writerStreaming
+    // 2) 带缓冲格式化输出：对 stdout/stderr/管道推荐用 writerStreaming。
+    //    File.writer 是 positional（pwrite，偏移从 0 开始）：stdout 被重定向到
+    //    文件时可能覆盖已有内容；writerStreaming 是顺序写，不碰偏移。
     var out_buf: [1024]u8 = undefined;
     var fw = Io.File.stdout().writerStreaming(io, &out_buf);
     const out = &fw.interface;
     try out.print("formatted: {d} + {d} = {d}\n", .{ 1, 2, 3 });
-    try out.flush(); // 必须 flush！否则缓冲区数据不会真正写出
+    try out.flush(); // 必须 flush！否则数据还留在用户态缓冲里（flush 只是交给 OS，不等于落盘，见踩坑 1）
 }
 
 test "memory writer fixed and allocating" {
@@ -74,7 +74,8 @@ test "file write, read whole and read lines" {
 
     var line_count: usize = 0;
     while (try reader.takeDelimiter('\n')) |line| {
-        // line 是指向 rbuf 的临时切片，跨轮使用需要自己 dupe
+        // line 是指向 rbuf 的临时切片，只在下一次读之前有效，跨轮使用需要自己 dupe
+        // CRLF 文件的行尾还会残留 '\r'（takeDelimiter 只去掉 '\n'），需要时 trimEnd
         line_count += 1;
         if (line_count == 1) try std.testing.expectEqualStrings("line1", line);
         if (line_count == 3) try std.testing.expectEqualStrings("line3", line);
@@ -95,7 +96,9 @@ test "directory iteration" {
     var it = dir.iterate();
     var count: usize = 0;
     while (try it.next(io)) |entry| {
-        // entry.kind 是枚举，格式化用 {t}
+        // entry.name 指向迭代器内部缓冲，下一轮 next() 后失效，要保存必须 dupe
+        // entry.kind 是枚举（格式化用 {t}），但某些文件系统上可能是 .unknown，
+        // 不能无条件依赖它判断文件/目录，关键判断用 statFile 复核
         try std.testing.expectEqual(Io.File.Kind.file, entry.kind);
         count += 1;
     }

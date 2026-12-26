@@ -13,7 +13,7 @@
 
 1. **`fastLower(b)`**：在编译期提前算好 ASCII 大小写转换表，运行时直接查数组下标。
 2. **`RingBuf(T, cap)`**：一个固定容量、**零堆分配**的泛型环形队列（比如 `var q: RingBuf(u32, 2) = .{};`）。
-3. **`dumpStruct(value, writer)`**：不管传进来什么结构体，自动按字段名打印成 `{ name="zig", age=10, active=true }`，不用给每个类型手写一遍打印函数。
+3. **`dumpStruct(value, writer)`**：把结构体按字段名打印成 `{ name="zig", age=10, active=true }`，不用给每个类型手写一遍打印函数（适用范围有限，见模式三的说明）。
 
 # [2. 提前看一眼用到的内建函数]($heading.id("apis"))
 
@@ -34,7 +34,7 @@
 
 如果一张映射表的内容在运行前就完全确定（比如 ASCII 字符表、CRC 校验表、状态转移表），完全没必要在程序启动时 `for` 循环算一遍。
 
-在 Zig 里，**顶层 `const` 的初始化块默认就是 `comptime` 的**，你只要像写普通函数一样用 `blk: { ... break :blk t; }` 把数组填好，编译器会直接把算好的 256 个字节烤进可执行文件里：
+在 Zig 里，**顶层 `const` 的初始化块默认就是 `comptime` 的**，你只要像写普通函数一样用 `blk: { ... break :blk t; }` 把数组填好，算好的 256 个字节通常会以常量表的形式进可执行文件（具体形态由编译器决定，不保证）：
 
 ```zig
 const std = @import("std");
@@ -54,7 +54,7 @@ fn fastLower(b: u8) u8 {
 }
 ```
 
-运行时调用 `fastLower('Z')`，实际上就是一次极快的内存下标读取，连分支判断都没有。
+运行时调用 `fastLower('Z')`，通常就是一次极快的内存下标读取、无需分支判断；但这是优化结果的常见形态，不是语言保证——编译器也可能把它优化成别的等价形式。
 
 # [4. 模式二：泛型容器 `RingBuf(T, cap)`]($heading.id("generic"))
 
@@ -91,6 +91,8 @@ pub fn RingBuf(comptime T: type, comptime cap: usize) type {
 
 这种固定容量、不依赖任何 `Allocator` 的容器非常适合做模块内部缓冲：不管是在网络解析、日志队列还是嵌入式场景，都能零堆分配直接拿来用。
 
+> **所有权提醒**：`RingBuf` 是值类型，拷贝一个队列就是把整个 `buf` 数组复制一份；元素 `T` 若是拥有资源的类型（堆切片、句柄等），`push` 满时拒绝写入还好，但 `pop` 取走后槽位里仍留着一份旧拷贝、队列被覆盖/丢弃时也不会替你释放——清理责任始终在调用方。这个实现适合 `T` 为值类型或外部拥有的借用。
+
 # [5. 模式三：`@typeInfo` 反射打印结构体]($heading.id("reflect"))
 
 写日志、做序列化（就像标准库 `std.json` 干的事）、或者校验配置结构时，经常想遍历一个结构体的所有字段。
@@ -100,7 +102,10 @@ pub fn RingBuf(comptime T: type, comptime cap: usize) type {
 因为循环里每次拿到的字段名 `name` 和字段类型 `s.field_types[i]` 都不同，普通 `for` 循环跑不了，必须用 `inline for` 让编译器在编译期把它展开成一段段具体的字段打印代码：
 
 ```zig
-/// 自动按字段打印任意结构体（零运行时类型标签）
+/// 按字段打印结构体（零运行时类型标签）。
+/// 范围有限：仅 []const u8 字段加引号且不做转义（值里有引号/换行会输出歧义）；
+/// []u8、哨兵切片、optional 字符串、嵌套结构体、元组结构体都不在承诺范围内，
+/// 它们会走 {any} 分支，输出未必是你想要的格式。
 pub fn dumpStruct(value: anytype, writer: *Io.Writer) !void {
     const T = @TypeOf(value);
     const info = @typeInfo(T);
@@ -123,6 +128,8 @@ pub fn dumpStruct(value: anytype, writer: *Io.Writer) !void {
 ```
 
 这里也顺手复用了前面一直强调的解耦思路：**`dumpStruct` 只收 `*Io.Writer`**，所以既能直接打印到终端/文件，也能打印到内存流做测试。
+
+注意上面注释里收窄的范围：它是个演示反射用法的最小实现，不是通用序列化器。真要打印任意结构，先想清字符串转义和嵌套/optional 等类型的处理，别直接把这个版本搬进生产日志。
 
 # [6. 单元测试验证]($heading.id("tests"))
 

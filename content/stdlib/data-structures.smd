@@ -138,7 +138,16 @@ pub fn LruCache(comptime K: type, comptime V: type) type {
 }
 ```
 
-> `AutoHashMap` 不接受 `[]const u8` 切片 key（编译期会报错，因为切片哈希意图不明确）。字符串 key 请把 `map` 换成 `std.StringHashMap(*Node)`，并注意 key 生命周期；整数/枚举/不含切片的 struct key 可以直接用这个泛型版本。
+> `AutoHashMap` 不接受 `[]const u8` 切片 key（编译期会报错，因为切片哈希意图不明确）。字符串 key 请把 `map` 换成 `std.StringHashMap(*Node)`；整数/枚举/不含切片的 struct key 可以直接用这个泛型版本。
+
+> ⚠️ **所有权契约：这个实现只适合 K/V 是值类型、或外部拥有且不可变的借用。** 它从不清理 K/V 本身：
+>
+> - `put` 更新已有 key 直接覆盖旧 value，旧 value 若是堆切片/句柄就**泄漏**；
+> - 淘汰、`remove`、`deinit` 只 `destroy` 节点，不 free K/V；
+> - `get` 返回 V 的拷贝，V 是切片时之后被淘汰/更新，调用方手里的切片就可能**悬垂**；
+> - 字符串 key 的字节若被外部改动，哈希变了，map 内部就损坏（淘汰时 `map.remove(old.key)` 可能找不到条目，留下指向已释放节点的悬垂项）；自己 `dupe` 出来的 key，淘汰时谁 `free` 也没人管。
+>
+> 要支持拥有型 K/V，得加清理回调（或专门的 `deinit` 约定）在覆盖/淘汰/删除时释放旧值，并明确 key 由缓存 dupe 并负责 free。
 
 # [3. LRU 测试：命中会刷新顺序]($heading.id("lru-tests"))
 
@@ -267,15 +276,28 @@ test "TaskQueue producer consumer" {
         sum: *std.atomic.Value(u64),
 
         fn produce(ctx: *@This()) void {
+            // 无论正常塞完、被关闭还是被取消，退出前都 close，
+            // 否则消费者可能永久等在 not_empty 上。
+            defer ctx.queue.close();
             for (1..101) |i| {
-                ctx.queue.push(@intCast(i)) catch return;
+                ctx.queue.push(@intCast(i)) catch |err| switch (err) {
+                    error.QueueClosed, error.Canceled => return,
+                };
             }
-            ctx.queue.close();
         }
 
         fn consume(ctx: *@This()) void {
             while (true) {
-                const value = ctx.queue.pop() catch return;
+                const value = ctx.queue.pop() catch |err| switch (err) {
+                    // 正常排空结束
+                    error.QueueClosed => return,
+                    // 消费者被取消：close 唤醒可能堵在 not_full 的生产者，
+                    // 否则它会永久等待。别把 Canceled 和 QueueClosed 混为一谈。
+                    error.Canceled => {
+                        ctx.queue.close();
+                        return;
+                    },
+                };
                 _ = ctx.sum.fetchAdd(value, .monotonic);
             }
         }
@@ -296,6 +318,10 @@ test "TaskQueue producer consumer" {
 
 这个队列可以替换并发篇线程池里的 `std.ArrayList(Task) + orderedRemove(0)`（把出队从 O(n) 降到 O(1)，并在队列满时通过 `submit` 阻塞背压）；注意 `TaskQueue.pop` 返回 `QueueError!T`（含 `Io.Cancelable`），接进返回 `void` 的 `workerMain` 时需要显式处理取消/错误，或补充一个 `popUncancelable` 版本。
 
+> ⚠️ **取消不是关闭。** `push` / `pop` 都可能返回 `error.Canceled`，如果像 `catch return` 那样和 `QueueClosed` 一起吞掉直接退出：生产者被取消又没 `close`，消费者会永久等在 `not_empty`；消费者被取消，生产者会在队列满时永久等在 `not_full`。上面测试的写法是范式：生产者 `defer close()`，消费者区分两种错误、被取消时主动 `close()` 唤醒对方。
+>
+> **元素所有权**：队列只存 T 的拷贝，不清理元素。`close` 后没被取走的剩余元素、以及槽位里残留的旧拷贝，都归调用方负责——T 是拥有型（切片/句柄）时，要么保证排空，要么自己遍历清理，别指望队列帮你 free。
+
 # [6. 踩坑预警]($heading.id("pitfalls"))
 
 1. **LRU 的 map 存节点指针而不是节点副本**：链表操作需要稳定地址，节点单独 `create` 最省心；但 `deinit` 必须同时释放所有节点和 map。
@@ -304,3 +330,5 @@ test "TaskQueue producer consumer" {
 4. **条件变量等待不加 `while`**：虚假唤醒和竞争都会让逻辑读到错误状态。
 5. **关闭队列后直接丢弃剩余元素**：如果希望优雅排空，`closed` 后消费者应继续取完；只有当 `len == 0 and closed` 才返回 `QueueClosed`。
 6. **容量为 0**：LRU `init` 返回 `error.InvalidCapacity`，`TaskQueue` 在编译期用 `@compileError` 拒绝，别让环形缓冲区出现 `% 0`。
+7. **LRU/队列不清理 K/V 与元素**：拥有型类型（堆切片、句柄）放进去前先想清楚谁 free，契约见第 2、5 节；`get` 返回的切片在淘汰后可能悬垂。
+8. **把 `error.Canceled` 当 `error.QueueClosed` 吞掉**：一方被取消直接退出、又不 `close`，另一方会永久阻塞（见第 5 节）。

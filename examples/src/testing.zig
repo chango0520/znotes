@@ -1,8 +1,6 @@
 //! 对应文章: content/stdlib/testing.smd
 //! 由文章中的 zig 代码块按顺序组装: 补齐默认上下文 (std/Io), 去除重复 import。
 //! 第 7 节的 sh 命令块不是 zig 代码, 跳过; 其余全部为完整 test/函数。
-//! 注意: 文章称表驱动测试能"清晰看到第几个 case 挂了", 但代码未打印
-//! case 序号/输入, 失败时看不出是哪个 case (见报告)。
 
 const std = @import("std");
 const Io = std.Io;
@@ -37,7 +35,9 @@ test "table driven parsePort" {
         .{ .input = "abc", .expected_error = error.InvalidCharacter },
     };
 
-    for (cases) |c| {
+    for (cases, 0..) |c, i| {
+        // 失败时把 case 序号和输入打出来, 否则只看到同一行断言, 不知道挂的是哪组
+        errdefer std.debug.print("case {d} failed: input=\"{s}\"\n", .{ i, c.input });
         if (c.expected_error) |expected_err| {
             try std.testing.expectError(expected_err, parsePort(c.input));
         } else {

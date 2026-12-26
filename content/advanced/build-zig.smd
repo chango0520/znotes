@@ -13,7 +13,7 @@
 
 1. **它是构建图（DAG）描述程序**：`pub fn build(b: *std.Build)` 在**配置期**跑一遍，往 `b` 里注册一堆 `Step`（编译、安装、运行、测试）和它们之间的依赖关系；真正编译是在**执行期**由构建系统并发调度。
 2. **一等公民是 `Module`，不是文件**：Zig 新版构建系统里，代码、编译目标、优化等级、libc 开关、C 源文件、外部依赖，全都挂在 `*std.Build.Module` 上；`exe` / `lib` / `test` 只是消费这个 `Module` 的外壳。
-3. **路径永远用 `b.path(...)`**：别拼字符串或假设当前工作目录，这样项目被别人作为依赖 `zig fetch` 进去时也不会炸。
+3. **源码路径用 `b.path(...)`**：别拼字符串或假设当前工作目录，这样项目被别人作为依赖 `zig fetch` 进去时也不会炸。但**构建期生成的文件**（代码生成、`addWriteFiles` 的产物等）没有源码路径，要用对应 Step 产出的 `LazyPath`（如 `wf.getDirectory()`、`step.getOutput()`），别拿 `b.path` 去拼生成目录。
 
 # [2. 推荐项目骨架]($heading.id("layout"))
 
@@ -58,13 +58,25 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
 
-    // 3) 主模块：挂内部模块 + 编译期选项 + C 源文件
+    // 3) 库模块：root.zig 导出 pub API（内部可再 @import("math") 转导出），
+    //    用 addModule 命名后，别人依赖本包时可 dep.module("my_app") 拿到
+    const lib_mod = b.addModule("my_app", .{
+        .root_source_file = b.path("src/root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "math", .module = math_mod },
+        },
+    });
+
+    // 4) 主模块：挂内部模块 + 编译期选项 + C 源文件
     const exe_mod = b.createModule(.{
         .root_source_file = b.path("src/main.zig"),
         .target = target,
         .optimize = optimize,
         .link_libc = true,
         .imports = &.{
+            .{ .name = "my_app", .module = lib_mod },
             .{ .name = "math", .module = math_mod },
             .{ .name = "config", .module = opts.createModule() },
         },
@@ -80,15 +92,15 @@ pub fn build(b: *std.Build) void {
     });
     b.installArtifact(exe);
 
-    // 4) zig build run -- hello
+    // 5) zig build run -- hello
     const run_cmd = b.addRunArtifact(exe);
     run_cmd.step.dependOn(b.getInstallStep());
     run_cmd.addPassthruArgs(); // 透传 `--` 后面的参数
     b.step("run", "Run app").dependOn(&run_cmd.step);
 
-    // 5) zig build test：分别测子模块和主模块
+    // 6) zig build test：分别测子模块、库模块和主模块
     const test_step = b.step("test", "Run all tests");
-    for ([_]*std.Build.Module{ math_mod, exe_mod }) |m| {
+    for ([_]*std.Build.Module{ math_mod, lib_mod, exe_mod }) |m| {
         const t = b.addTest(.{ .root_module = m });
         test_step.dependOn(&b.addRunArtifact(t).step);
     }
@@ -124,9 +136,9 @@ zig fetch --save git+https://github.com/user/repo.git#v1.0.0
 # 2) 拉取 Release 压缩包
 zig fetch --save https://github.com/user/repo/archive/refs/tags/v1.0.0.tar.gz
 
-# 3) 引用本地兄弟目录（开发联调神器）
-zig fetch --save ../my-local-lib
 ```
+
+> **本地兄弟目录联调不要用 `zig fetch --save ../my-local-lib`**：`fetch --save` 是把包按 url+hash 记录成快照，本地目录改了不会实时生效。联调应手写 `build.zig.zon` 里的 `.path` 依赖（见下），改完立刻生效；等联调完要发版时，再换成 url+hash 形式。
 
 ## [读懂 `build.zig.zon`]($heading.id("deps-zon"))
 
@@ -141,6 +153,8 @@ zig fetch --save ../my-local-lib
             .url = "git+https://github.com/user/foo.git#v1.0.0",
             .hash = "...",
         },
+        // 本地兄弟目录联调：手写 .path（无 url/hash），改动实时生效
+        .my_local_lib = .{ .path = "../my-local-lib" },
         // 只有某平台/选项才用到的依赖可以懒加载
         .win_only = .{
             .url = "...",
@@ -153,6 +167,7 @@ zig fetch --save ../my-local-lib
         "build.zig",
         "build.zig.zon",
         "src",
+        "csrc", // 模板里编了 csrc/helper.c，漏写它别人 fetch 后就缺文件
     },
 }
 ```
@@ -177,6 +192,8 @@ if (target.result.os.tag == .windows) {
 }
 ```
 
+> **`dependencyLazy` 返回 `null` 不是错误**，表示这个懒依赖当前没被启用/没下载，上面代码就静默跳过了 `addImport`。但如果源码里无条件写了 `@import("win_only")`，后面会以「找不到模块」之类更难懂的方式失败，功能也可能被悄悄关掉。正确做法二选一：要么在 `null` 时明确 `@panic`/报错说明缺依赖，要么用构建选项（如 `b.option(bool, "enable_win", ...)`）显式控制功能开关，让「没挂载」和「代码不引用」始终一致。
+
 # [5. 引入 C 源码与 C 库（三种方案怎么选）]($heading.id("c-interop"))
 
 | 场景 | 推荐方案 | 说明 |
@@ -194,10 +211,12 @@ exe_mod.addIncludePath(b.path("csrc/include"));
 exe_mod.addCSourceFiles(.{
     .root = b.path("csrc"),
     .files = &.{ "helper.c", "parser.c" },
-    .flags = &.{ "-std=c11", "-Wall", "-O2" },
+    .flags = &.{ "-std=c11", "-Wall" },
 });
 exe_mod.linkSystemLibrary("m", .{});
 ```
+
+> C 源码的优化等级由模块的 `optimize` 统一决定，**别再在 flags 里手写 `-O2`**：两者叠加时谁生效不直观，还会让 Debug 构建里的 C 代码失去调试信息。要调优化就改 `-Doptimize=...`。
 
 ## [用 `translate-c` 翻译头文件]($heading.id("c-translate"))
 
@@ -216,6 +235,12 @@ exe_mod.addImport("c", t.mod);
 // 代码里直接：const c = @import("c");
 ```
 
+注意 translate-c 只负责把头文件**声明**翻译成 Zig 代码，不等于把 C 库编进来了：
+
+- 头文件 `#include` 了别的头时，要给 Translator 补 include 路径（`include_paths` 等选项），否则翻译期就找不到文件；
+- 用到 libc 类型/函数时模块仍需 `link_libc = true`；
+- 函数的**实现**还得自己链接：自带 `.c` 用 `addCSourceFile`，系统库用 `linkSystemLibrary`。只翻译一个自包含头文件能过，不代表真实项目不用补这三步。
+
 # [6. 成熟开发者的日常工程技巧]($heading.id("pro-tips"))
 
 1. **导出库而不只是 exe**：如果你写的是可复用组件，用 `b.addModule("my_lib", .{ ... })` 暴露命名模块（供别人 `dep.module("my_lib")`），同时配一个 `b.addLibrary(.{ .linkage = .static, .name = "my_lib", .root_module = ... })` 给 C/其他语言链接。
@@ -223,7 +248,7 @@ exe_mod.addImport("c", t.mod);
    ```sh
    zig build -Dtarget=aarch64-linux-musl -Doptimize=small
    ```
-   纯 Zig 代码和自带 C 源码的项目，连 Docker 都不用就能打跨平台二进制。
+   **纯 Zig 代码、或只带自带 C 源码**的项目，连 Docker 都不用就能打跨平台二进制。一旦用了 `linkSystemLibrary` 依赖目标平台的系统库和头文件，就没这么轻松了：得自己备齐目标平台的库/头文件（sysroot 等），一条命令解决不了。
 3. **开发期增量监听**：
    ```sh
    zig build -fincremental --watch
@@ -239,3 +264,4 @@ exe_mod.addImport("c", t.mod);
 3. **`build.zig.zon` 的 `.paths` 漏文件**：自己本地跑得好好的，别人一 `zig fetch` 就缺文件报错。发版前记得检查 `.paths`。
 4. **多个测试步结果看不清**：默认输出很克制，排查时加 `--summary all`（例如 `zig build test --summary all`）。
 5. **别把重逻辑塞进 `build.zig` 的顶层执行流**：记住 `build.zig` 只是在**搭图**，文件拷贝、代码生成等耗时动作必须封装成 `Step`（如 `addWriteFiles` / `addSystemCommand`），这样才能享受缓存和并发。
+6. **被 import 文件里的 `test` 不会自动跑**：`zig test` / `addTest` 只发现根模块文件里、以及被 `test` 块显式引用到的文件里的测试；子模块文件里写了 `test`、但根文件只在普通代码里 `@import` 它（没在 `test` 里引用），那些测试会被静默跳过，看起来「全绿」其实没跑。常见修法是在根文件（如 `root.zig`）里加一段 `test { _ = @import("math.zig"); }` 把子模块引用进来，或像模板那样给每个模块单独建一个 `addTest`。

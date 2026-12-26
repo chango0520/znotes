@@ -6,6 +6,8 @@
 ---
 
 > 默认前提：已导入 `const std = @import("std"); const Io = std.Io;`；用到 `init`/`io`/`gpa`/`arena` 的片段位于 `pub fn main(init: std.process.Init) !void` 内。
+>
+> **本篇是速查片段集，不保证整块可编译**：很多片段省略了变量定义、把顶层声明和函数内语句混排，照抄整块会先撞一堆与知识点无关的错误。完整可运行、经 CI 验证的代码见仓库 `examples/` 目录（GitHub：`chango0520/znotes` 的 `examples/src/`）。
 
 ---
 
@@ -89,10 +91,10 @@ pub fn main(init: std.process.Init) !void {
 const a: i32 = 42;             // 不可变；非 void 返回值/变量必须使用或 `_ = x;`
 var b: u8 = 250;               // 可变；不允许遮蔽外层同名变量
 const nothing: void = {};      // 唯一值是 {}
-const uninit: u8 = undefined;  // 读 = UB / 安全模式 panic
+const uninit: u8 = undefined;  // 读 = UB（安全模式可能填 0xaa 并在某些检查点 panic，但不保证）
 _ = .{ a, nothing, uninit };
 
-// 溢出行为：默认 panic(Debug/Safe) / UB(Fast)
+// 溢出行为：默认 panic(debug/safe) / UB(fast/small)
 b +%= 10;                                      // wrapping: 4（同 -% *%）
 const sat = @as(u8, 250) +| 10;                // saturating: 255（同 -| *|）
 const ov = @addWithOverflow(@as(u8, 250), 10); // .{ 4, 1 }
@@ -206,8 +208,10 @@ std.debug.print("{t} {s} {!}\n", .{ error.NotFound, @errorName(error.NotFound), 
 // Optional（?*T 零开销）
 var opt: ?i32 = null;
 const a = opt orelse 0;
-const b = opt.?;                       // null 时 panic
+// const b = opt.?;                    // null 时 panic，别在没判空时这样写
 if (opt) |v| _ = v;
+opt = 7;
+const b = opt.?;                       // 确认非 null 后再解包
 std.debug.print("{?d}\n", .{opt});
 ```
 
@@ -260,6 +264,8 @@ const Flags = packed struct(u16) { a: u4, b: u4, c: u8 };
 const packed_u16: u16 = @bitCast(Flags{ .a = 1, .b = 2, .c = 3 });
 const PointC = extern struct { x: c_int, y: c_int };
 const ptr_u64: *align(1) const u64 = @ptrCast(&PointC{ .x = 1, .y = 2 });
+// @ptrCast 只改指针类型、不查布局：对齐要自己保证（上例靠 align(1) 放宽），
+// 字段顺序/填充/字节序假设换个平台就可能不成立；纯位模式转换优先 @bitCast
 ```
 
 ---
@@ -274,7 +280,7 @@ const ptr_u64: *align(1) const u64 = @ptrCast(&PointC{ .x = 1, .y = 2 });
 | 栈优先不够走堆 | `std.heap.BufferFirstAllocator` |
 | CLI / 帧级批量释放 | `init.arena.allocator()` 或 `std.heap.ArenaAllocator` |
 | Debug 通用 | `init.gpa` 或 `std.heap.SafeAllocator` |
-| ReleaseFast / libc | `std.heap.smp_allocator` / `std.heap.c_allocator` |
+| ReleaseFast / libc | `std.heap.smp_allocator` / `std.heap.c_allocator`（后者需链接 libc：`-lc` 或 `link_libc = true`） |
 
 ```zig
 // 1) 基础分配与格式化
@@ -383,6 +389,8 @@ var stdin = Io.File.stdin().readerStreaming(io, &sbuf);
 while (try stdin.interface.takeDelimiter('\n')) |line| _ = line;
 ```
 
+> **`takeDelimiter` 的行长上限就是 reader buffer 大小**：整行连同分隔符放不进 buffer 时返回 `error.StreamTooLong`（上例文件读上限 256 字节、stdin 上限 1024 字节），且 reader 状态不前进，catch 后简单重试会死循环。长行场景要么把 buffer 开够大、要么显式处理该错误（跳过该行或改用 `streamDelimiter` + `Io.Writer.Allocating`）。另外返回值不含 `\n`，但 CRLF 文件会留下尾部 `\r`，通常要 `trimEnd`；切片只在下一次读取前有效，要留存先 dupe。
+
 ---
 
 # [11. JSON 与测试]($heading.id("s11"))
@@ -457,7 +465,7 @@ if (comptime builtin.target.cpu.arch == .aarch64) {}
 // 方案 1：直接 extern / std.c（编译加 -lc 或 build.zig 里 link_libc = true）
 extern fn abs(x: c_int) c_int;
 _ = std.c.printf("abs=%d\n", abs(-3));
-const mem = std.c.malloc(16) orelse return;
+const mem = std.c.malloc(16) orelse return error.OutOfMemory; // 别 orelse return 静默吞 OOM
 defer std.c.free(mem);
 ```
 
@@ -501,12 +509,13 @@ t.join();
 var prng: std.Random.DefaultPrng = .init(12345);
 const dice = prng.random().intRangeAtMost(u8, 1, 6);
 var src: std.Random.IoSource = .{ .io = io };
-const token = src.interface().int(u64);
+const token = src.interface().int(u64); // 安全随机；固定种子 DefaultPrng 只适合可复现场景，别拿来生成 token
 
 // 时间与日志
 const now_s = Io.Clock.now(.real, io).toSeconds();
 try io.sleep(.fromMilliseconds(10), .awake);
-std.log.info("dice={d} token={x} now={d}", .{ dice, token, now_s });
+std.log.info("dice={d} now={d}", .{ dice, now_s }); // token 等密钥材料绝不打日志
+_ = token;
 ```
 
 ---

@@ -6,8 +6,6 @@
 //! - 第 5 节 CLI 块的 pub fn main(init) 改为 reportFatal(io, err) 普通函数
 //!   (去掉 std.process.exit(1), 否则 test 进程会被杀掉) 并加 test;
 //! - 第 4 节的纯文本日志输出示例块不是代码, 跳过。
-//! 注意: 文章踩坑第 5 条称循环内 defer "累积到函数结束才执行" 是错的,
-//! Zig defer 是块作用域, 每轮迭代结束即执行 (见报告)。
 
 const std = @import("std");
 const Io = std.Io;

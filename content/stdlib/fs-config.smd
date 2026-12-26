@@ -39,7 +39,7 @@ test "path helpers" {
 区分两个常用函数：
 
 - `path.join(gpa, &.{...})`：**朴素拼接**，不会处理 `..` 和 `.`；
-- `path.resolveAlloc(gpa, &.{...})`：**模拟相对路径解析**，会消掉 `..`，适合把用户传入的配置路径规范化。
+- `path.resolveAlloc(gpa, &.{...})`：**纯词法规范化**，会消掉 `..` / `.`，但不访问文件系统、不解析符号链接。它挡不住 symlink 穿越（路径里某段是软链接指向外面，词法上完全正常），所以不能拿它当安全校验；防穿越要靠打开时 `resolve_beneath` 之类的句柄级约束（见踩坑 6）。
 
 另外 `path.extension` 返回的值**带点**（`"main.zig"` → `".zig"`），隐藏文件 `.gitignore` 返回空串。
 
@@ -98,12 +98,12 @@ test "tmpDir file test with walk and stat" {
 
 - `readFileAlloc` 必须传容量策略，例如 `.limited(1024)`，避免被超大文件打爆内存；
 - `walker.next(io)` 和目录迭代返回的路径/文件名会在下一次调用后失效，要长期保存必须 `gpa.dupe`；
-- `Dir`、`File`、`Walker` 都是需要显式释放的资源，统一用 `defer ...close/deinit`；
+- 自己 `openDir` / `openFile` 拿到的 `Dir`、`File`、`Walker` 都要显式释放，统一 `defer ...close/deinit`；但 `Io.Dir.cwd()` 是特殊句柄（POSIX 上是 `AT_FDCWD`），**不要 close 它**；
 - `tmp.dir` 是测试用临时目录，测试结束 `tmp.cleanup()` 会自动递归删掉。
 
 # [3. 原子写入：别让半截文件污染配置]($heading.id("atomic"))
 
-配置文件的常见事故是：写到一半程序崩溃/断电，结果留下一个损坏的 JSON。正确做法是先写临时文件，写完后**原子替换**目标文件：
+配置文件的常见事故是：写到一半程序崩溃，结果留下一个半截的损坏 JSON。正确做法是先写临时文件，写完后**原子替换**目标文件——读者要么看到旧文件、要么看到新文件，不会看到半截：
 
 ```zig
 const std = @import("std");
@@ -117,6 +117,7 @@ fn writeAtomic(dir: Io.Dir, io: Io, file_path: []const u8, data: []const u8) !vo
     defer af.deinit(io); // 即使中途失败也会清理临时文件
 
     try af.file.writeStreamingAll(io, data);
+    // 若还要断电耐久，replace 前先 try af.file.sync(io);（见下文，原子 ≠ 耐久）
     try af.replace(io); // 原子把临时文件换上目标路径
 }
 
@@ -137,6 +138,8 @@ test "atomic write replaces existing file" {
 
 `createFileAtomic` 的 `.replace` 必须和后面的 `af.replace(io)` 匹配；如果只想“文件不存在时创建”，用 `af.link(io)` 并保持 `.replace = false`。无论成功还是失败，最后都要 `af.deinit(io)`。
 
+> ⚠️ **原子可见性 ≠ 断电耐久。** 上面的写法保证进程崩溃时不留半截文件，但不保证断电后新内容还在：数据可能只躺在 OS 页缓存里。要耐久，`replace` 前先 `af.file.sync(io)` 把临时文件内容刷盘，`replace` 后还要同步父目录（让目录项落盘；`std.Io` 目前没直接暴露 `Dir.sync`，平台支持时需走平台 API）。另外替换的是一个**新文件**：旧文件的权限位、属主、xattr 不会自动继承（新文件用 `CreateFileAtomicOptions.permissions`，默认 `.default_file`），目标路径是符号链接时替换掉的是链接本身而不是它指向的文件，硬链接关系也会被打破——在意这些就得自己在 replace 前把元数据抄过去。
+
 # [4. 配置加载：默认值 → JSON → 环境变量]($heading.id("config"))
 
 日常 CLI 的配置优先级建议固定成：**默认值 < 配置文件 < 环境变量 < 命令行参数**。下面先实现前三层（默认值、JSON 文件、环境变量），命令行参数解析见 [minigrep](/projects/minigrep/)：
@@ -151,7 +154,9 @@ pub const Config = struct {
     workers: u16 = 4,
 };
 
-// 反序列化用全 optional 结构体，才能准确区分“JSON 没写该字段”和“写了默认值”
+// 反序列化用全 optional 结构体，区分“JSON 没写该字段”和“写了值”。
+// 注意：区分不了“没写”和“显式写 null”——两者都是 null、都被忽略；
+// 真要区分得先解析成 std.json.Value 再逐字段检查。
 const PartialConfig = struct {
     port: ?u16 = null,
     debug: ?bool = null,
@@ -164,6 +169,13 @@ pub const ConfigError = error{
     InvalidWorkers,
     ConfigTooLarge,
 };
+
+// 语义校验：能解析不等于合法。port=0 是让 OS 随机选端口、workers=0 喂给
+// 线程池会直接报错，配置层就该拦下，别等启动后才炸。
+fn validate(cfg: Config) ConfigError!void {
+    if (cfg.port == 0) return error.InvalidPort;
+    if (cfg.workers == 0) return error.InvalidWorkers;
+}
 
 fn parseBool(raw: []const u8) ?bool {
     if (std.ascii.eqlIgnoreCase(raw, "1") or std.ascii.eqlIgnoreCase(raw, "true")) return true;
@@ -186,6 +198,8 @@ pub fn loadConfigFromFile(
     defer gpa.free(raw);
 
     const parsed = try std.json.parseFromSlice(PartialConfig, gpa, raw, .{
+        // 取舍：容忍未知字段方便向前兼容，但配置项拼写错误（如 "prot"）
+        // 也会被静默忽略、悄悄用默认值。介意的话改成 false 让它直接报错。
         .ignore_unknown_fields = true,
     });
     defer parsed.deinit();
@@ -194,19 +208,25 @@ pub fn loadConfigFromFile(
     if (parsed.value.port) |v| cfg.port = v;
     if (parsed.value.debug) |v| cfg.debug = v;
     if (parsed.value.workers) |v| cfg.workers = v;
+    try validate(cfg);
     return cfg;
 }
 
 pub fn applyEnv(cfg: *Config, environ: *const std.process.Environ.Map) ConfigError!void {
+    // 先全部解析到临时副本、校验通过再提交：否则 APP_PORT 合法而 APP_DEBUG
+    // 非法时，函数返回错误但 cfg.port 已经被改掉，调用方拿到半更新配置。
+    var next = cfg.*;
     if (environ.get("APP_PORT")) |raw| {
-        cfg.port = std.fmt.parseUnsigned(u16, raw, 10) catch return error.InvalidPort;
+        next.port = std.fmt.parseUnsigned(u16, raw, 10) catch return error.InvalidPort;
     }
     if (environ.get("APP_DEBUG")) |raw| {
-        cfg.debug = parseBool(raw) orelse return error.InvalidBool;
+        next.debug = parseBool(raw) orelse return error.InvalidBool;
     }
     if (environ.get("APP_WORKERS")) |raw| {
-        cfg.workers = std.fmt.parseUnsigned(u16, raw, 10) catch return error.InvalidWorkers;
+        next.workers = std.fmt.parseUnsigned(u16, raw, 10) catch return error.InvalidWorkers;
     }
+    try validate(next);
+    cfg.* = next;
 }
 ```
 
@@ -248,6 +268,19 @@ test "config file defaults, json and env override" {
 
     try env.put("APP_WORKERS", "bad");
     try std.testing.expectError(error.InvalidWorkers, applyEnv(&cfg, &env));
+
+    // 半更新防护：APP_PORT 合法但 APP_DEBUG 非法时，cfg 必须原样不动
+    try env.put("APP_PORT", "1234");
+    try env.put("APP_DEBUG", "maybe");
+    try env.put("APP_WORKERS", "8");
+    try std.testing.expectError(error.InvalidBool, applyEnv(&cfg, &env));
+    try std.testing.expectEqual(@as(u16, 9000), cfg.port);
+
+    // 语义校验：port=0 / workers=0 能解析但不合法
+    try tmp.dir.writeFile(io, .{ .sub_path = "bad.json", .data = "{\"port\":0}" });
+    try std.testing.expectError(error.InvalidPort, loadConfigFromFile(gpa, io, tmp.dir, "bad.json", defaults));
+    try tmp.dir.writeFile(io, .{ .sub_path = "bad2.json", .data = "{\"workers\":0}" });
+    try std.testing.expectError(error.InvalidWorkers, loadConfigFromFile(gpa, io, tmp.dir, "bad2.json", defaults));
 }
 ```
 
@@ -257,9 +290,10 @@ test "config file defaults, json and env override" {
 
 # [5. 踩坑预警]($heading.id("pitfalls"))
 
-1. **遍历目录忘加 `.iterate = true`**：`openDir` 默认不支持迭代，后面 `iterate()`/`walk()` 会直接失败。
+1. **遍历目录忘加 `.iterate = true`**：不加就 `iterate()`/`walk()` 是 **illegal behavior**（安全模式可能 panic），不是能 `catch` 的错误。
 2. **把 `walker.next` 返回的 `entry.path` 存进数组**：它是临时缓冲区，下一轮就被覆盖；必须 `dupe`。
 3. **`readFileAlloc` 不设上限**：用 `.limited(N)` 明确封顶，别对用户可控路径无脑读全文件。
-4. **手写临时文件替换**：直接覆盖写目标文件不是原子操作；用 `createFileAtomic` + `replace`。
+4. **把原子写当断电耐久**：`createFileAtomic` + `replace` 只保证不留半截文件；断电不丢还要 replace 前 `file.sync` + 同步父目录，且权限/属主/xattr 不继承、符号链接会被替换本身（见第 3 节）。
 5. **`createFileAtomic` 的 `.replace` 和 `replace()` 不一致**：想覆盖就必须 `.replace = true`，否则断言失败。
-6. **把用户路径直接拼进服务目录**：做静态文件服务时要防 `..` 目录穿越，`OpenFileOptions.resolve_beneath = true` 只能在操作系统支持时提供额外保护，路径本身也必须校验。
+6. **把用户路径直接拼进服务目录**：做静态文件服务时要防 `..` 目录穿越。`path.resolveAlloc` 只是词法规范化、不解析符号链接，挡不住 symlink 穿越；`OpenFileOptions.resolve_beneath = true` 只能在操作系统支持时提供句柄级保护，路径本身也必须校验。
+7. **配置校验只查能不能解析**：`port=0`、`workers=0` 都能解析成功但语义非法，要在合并后统一 `validate`；环境变量覆盖要先解析到临时副本再提交，避免半更新；`ignore_unknown_fields = true` 会静默吞掉配置项拼写错误，是取舍不是免费午餐（见第 4 节）。

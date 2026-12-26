@@ -98,7 +98,9 @@ pub const Config = struct {
     workers: u16 = 4,
 };
 
-// 反序列化用全 optional 结构体，才能准确区分“JSON 没写该字段”和“写了默认值”
+// 反序列化用全 optional 结构体，区分“JSON 没写该字段”和“写了值”。
+// 注意：区分不了“没写”和“显式写 null”——两者都是 null、都被忽略；
+// 真要区分得先解析成 std.json.Value 再逐字段检查。
 const PartialConfig = struct {
     port: ?u16 = null,
     debug: ?bool = null,
@@ -111,6 +113,13 @@ pub const ConfigError = error{
     InvalidWorkers,
     ConfigTooLarge,
 };
+
+// 语义校验：能解析不等于合法。port=0 是让 OS 随机选端口、workers=0 喂给
+// 线程池会直接报错，配置层就该拦下，别等启动后才炸。
+fn validate(cfg: Config) ConfigError!void {
+    if (cfg.port == 0) return error.InvalidPort;
+    if (cfg.workers == 0) return error.InvalidWorkers;
+}
 
 fn parseBool(raw: []const u8) ?bool {
     if (std.ascii.eqlIgnoreCase(raw, "1") or std.ascii.eqlIgnoreCase(raw, "true")) return true;
@@ -133,6 +142,8 @@ pub fn loadConfigFromFile(
     defer gpa.free(raw);
 
     const parsed = try std.json.parseFromSlice(PartialConfig, gpa, raw, .{
+        // 取舍：容忍未知字段方便向前兼容，但配置项拼写错误（如 "prot"）
+        // 也会被静默忽略、悄悄用默认值。介意的话改成 false 让它直接报错。
         .ignore_unknown_fields = true,
     });
     defer parsed.deinit();
@@ -141,19 +152,25 @@ pub fn loadConfigFromFile(
     if (parsed.value.port) |v| cfg.port = v;
     if (parsed.value.debug) |v| cfg.debug = v;
     if (parsed.value.workers) |v| cfg.workers = v;
+    try validate(cfg);
     return cfg;
 }
 
 pub fn applyEnv(cfg: *Config, environ: *const std.process.Environ.Map) ConfigError!void {
+    // 先全部解析到临时副本、校验通过再提交：否则 APP_PORT 合法而 APP_DEBUG
+    // 非法时，函数返回错误但 cfg.port 已经被改掉，调用方拿到半更新配置。
+    var next = cfg.*;
     if (environ.get("APP_PORT")) |raw| {
-        cfg.port = std.fmt.parseUnsigned(u16, raw, 10) catch return error.InvalidPort;
+        next.port = std.fmt.parseUnsigned(u16, raw, 10) catch return error.InvalidPort;
     }
     if (environ.get("APP_DEBUG")) |raw| {
-        cfg.debug = parseBool(raw) orelse return error.InvalidBool;
+        next.debug = parseBool(raw) orelse return error.InvalidBool;
     }
     if (environ.get("APP_WORKERS")) |raw| {
-        cfg.workers = std.fmt.parseUnsigned(u16, raw, 10) catch return error.InvalidWorkers;
+        next.workers = std.fmt.parseUnsigned(u16, raw, 10) catch return error.InvalidWorkers;
     }
+    try validate(next);
+    cfg.* = next;
 }
 
 test "config file defaults, json and env override" {
@@ -189,4 +206,17 @@ test "config file defaults, json and env override" {
 
     try env.put("APP_WORKERS", "bad");
     try std.testing.expectError(error.InvalidWorkers, applyEnv(&cfg, &env));
+
+    // 半更新防护：APP_PORT 合法但 APP_DEBUG 非法时，cfg 必须原样不动
+    try env.put("APP_PORT", "1234");
+    try env.put("APP_DEBUG", "maybe");
+    try env.put("APP_WORKERS", "8");
+    try std.testing.expectError(error.InvalidBool, applyEnv(&cfg, &env));
+    try std.testing.expectEqual(@as(u16, 9000), cfg.port);
+
+    // 语义校验：port=0 / workers=0 能解析但不合法
+    try tmp.dir.writeFile(io, .{ .sub_path = "bad.json", .data = "{\"port\":0}" });
+    try std.testing.expectError(error.InvalidPort, loadConfigFromFile(gpa, io, tmp.dir, "bad.json", defaults));
+    try tmp.dir.writeFile(io, .{ .sub_path = "bad2.json", .data = "{\"workers\":0}" });
+    try std.testing.expectError(error.InvalidWorkers, loadConfigFromFile(gpa, io, tmp.dir, "bad2.json", defaults));
 }

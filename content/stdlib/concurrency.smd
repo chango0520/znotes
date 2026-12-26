@@ -14,13 +14,13 @@ Zig 从 0.16 起把可能阻塞的操作统一收进了 `std.Io`，**同步原�
 | 需求 | 推荐 API | 关键点 |
 |---|---|---|
 | 创建线程 | `std.Thread.spawn` | 返回 `Thread`，必须 `join()` 或 `detach()` |
-| 无锁计数/标志 | `std.atomic.Value(T)` | `load` / `store` / `fetchAdd` / `cmpxchg` 都带内存序 |
+| 无锁计数/标志 | `std.atomic.Value(T)` | `load` / `store` / `fetchAdd` / `cmpxchgWeak` / `cmpxchgStrong` 都带内存序 |
 | 互斥临界区 | `Io.Mutex` | `lock(io)` 可取消，`lockUncancelable(io)` 不引入取消点 |
 | 等待条件成立 | `Io.Condition` | 必须配合 `Io.Mutex`，并且放在 `while` 循环里等待 |
 | 限制并发数量 | `Io.Semaphore` | `wait(io)` / `post(io)` |
 | 读写锁 | `Io.RwLock` | `lock` / `unlock` 与 `lockShared` / `unlockShared` |
 
-记住一个现实：**线程函数返回 `void`，里面不能随便 `try`**。所以在 worker 里要用 `lockUncancelable` / `waitUncancelable`，或者把错误处理成日志后退出。
+记住一个现实：`spawn` 其实也接受返回 `!void` 的线程函数，但 **`join()` 拿不到那个错误**——它会被直接丢掉。所以惯例仍是线程函数返回 `void`、不能随便 `try`：在 worker 里用 `lockUncancelable` / `waitUncancelable`，真有错误就写进共享状态/日志，由主线程 `join` 后统一检查（显式错误通道）。
 
 # [2. 创建线程与原子计数]($heading.id("threads"))
 
@@ -104,7 +104,7 @@ test "mutex protects shared counter" {
 }
 ```
 
-> `defer self.mutex.unlock(io);` 一定要紧跟在成功加锁之后，这样中间提前 `return` 或 panic 时也不会把锁带走。
+> `defer self.mutex.unlock(io);` 一定要紧跟在成功加锁之后，它的价值是防**提前 `return` 和错误传播**时漏解锁。注意 panic 不是异常展开：panic / `std.process.exit()` 时 defer **不保证执行**，锁照样带走——但那时进程已经在终止了，真正要防的是正常路径上的漏解锁。
 
 # [4. 条件变量：等待“队列非空”]($heading.id("condition"))
 
@@ -247,6 +247,14 @@ test "thread pool runs all tasks" {
 
 注意这里把 `pool` 放在局部作用域里，靠 `defer pool.deinit()` 在作用域结束时**先排空队列、再 `join` 所有 worker**，然后才能断言 `counter == 100`。这也是测试并发代码的一个小技巧：用作用域强制同步点。
 
+**生命周期契约（这个实现没写在签名里，误用不会报错、只会出事）：**
+
+- `deinit()` **只能调用一次**，之后不能再 `submit` / `start`；`submit` 与 `deinit` 并发调用也不合法，要先停掉所有生产者再 `deinit`。
+- **没 `start` 就 `deinit`**：队列里已提交的任务会被静默丢弃，`ctx` 的所有权没人回收——先 `start` 再 `submit`，或自己负责清理没跑的任务。
+- `start` 中途失败（spawn 不出第 N 个线程）会把池子置为 `closed` 并 join 已起的 worker，**不可重试**，队列里任务同样被丢弃；想要可重试得自己改实现。
+- 队列是**无界**的，且出队用 `orderedRemove(0)` 是 O(n)：生产快于消费时内存无上限、队列越长出队越慢。需要背压就换 [数据结构篇](/stdlib/data-structures/) 的有界 `TaskQueue`（满时阻塞或拒绝）。
+- task 里 panic 会**带崩整个进程**（panic 不展开、没有捕获机制）；task 也没有错误/结果通道，结果要自己写回 `ctx`；worker 里再 `submit` 子任务并同步等它完成，可能把所有 worker 堵死（池内死锁）。
+
 # [6. 踩坑预警]($heading.id("pitfalls"))
 
 1. **`ThreadPool` 启动后不能随便移动**：worker 持有的是 `*ThreadPool` 指针，`start()` 之后就把池子固定在原地址，别拷贝结构体。
@@ -255,3 +263,4 @@ test "thread pool runs all tasks" {
 4. **`Io.Mutex.lock` 会返回错误**：在 `void` 线程入口用 `lockUncancelable`；在 `!void` 函数里再 `try`。
 5. **`detach()` 后不能再操作 `Thread`**：不等待就 detach；要等结果就 join，二者只能选一个。
 6. **测试里用 `std.testing.io`**：它已经初始化好一套线程化 `Io`，不要自己手搓假的 `Io` 值。
+7. **共享分配器要选线程安全的**：`init.gpa` 和进程级 `init.arena` 文档标注为线程安全，可以跨线程共享；但自己建的 `ArenaAllocator` 默认不是，每线程一份或自己加锁。`init.environ_map` 也不是线程安全的，别并发读写。

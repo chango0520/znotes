@@ -86,7 +86,7 @@ test "handling result with if-else and catch fallback" {
 
 # [3. defer 与 errdefer：资源释放的两把锁]($heading.id("defer"))
 
-- `defer`：**无论函数怎么离开当前作用域都执行**，多个 `defer` 按后进先出（LIFO）顺序执行；
+- `defer`：**离开当前块作用域时执行**——正常落到块尾、`return`、`break`/`continue`、错误向上传播，都会触发；多个 `defer` 按后进先出（LIFO）顺序执行。注意它不是万能保险：`panic` 不是异常展开（默认直接终止进程）、`std.process.exit()` 也不跑 `defer`，这两种情况注册的释放语句都不会执行；
 - `errdefer`：**只有作用域因为返回错误而退出时才执行**，成功返回不执行。
 
 典型模式是“先申请，再注册释放，然后继续可能失败的操作”：
@@ -151,7 +151,7 @@ pub fn main() void {
 }
 ```
 
-默认日志实现输出到 stderr，格式类似：
+默认日志实现输出到 stderr，格式是 `级别(scope): 消息`（`warn` 级别打印为 `warning`）：
 
 ```
 debug(config): loading config
@@ -159,10 +159,12 @@ info(config): config loaded
 warning(config): using default port
 ```
 
+> 在 `zig test` 里看到的格式不一样：test runner 会接管日志，打印成 `[config] (warn): using default port`，而且默认只显示 `warn` 及以上级别——上面例子里的 `debug`/`info` 在测试输出里看不到，不是代码没执行，是被 test runner 过滤了。
+
 几点实践建议：
 
 - 库代码用 `std.log.scoped(.my_lib)`，别用默认 scope 和业务应用抢命名空间；
-- `log.debug` 在 Release 模式下默认会被编译期过滤掉，不会产生格式化开销；
+- 级别是编译期过滤的：默认全局级别随构建模式走（Debug 显示 `debug`，Release 只到 `info`），被过滤的日志不产生格式化开销。但 `log_scope_levels` 的分 scope 覆盖优先于全局——像上面把 `.config` 设成 `.debug`，Release 构建里这条 `log.debug` 照样输出；反过来把某个吵闹的 scope 设成 `.warn`，Debug 构建里它也只报警告。
 - 日志是给运维/用户看的，错误处理的返回值是给调用方看的，两边不要互相替代。
 
 # [5. CLI 顶层错误收口与退出码]($heading.id("cli"))
@@ -201,4 +203,4 @@ pub fn main(init: std.process.Init) void {
 2. **`defer` 写太晚**：如果 `try` 已经失败返回，后面再写 `defer` 根本没注册上；释放语句要紧贴资源获取成功之后。
 3. **用 `anyerror` 暴露公共 API**：调用方没法穷举处理，也没法靠类型检查发现漏掉的错误。
 4. **`catch {}` 吞掉错误**：至少记录日志或返回明确的错误，特别别在文件写入/网络发送失败时静默继续。
-5. **在循环里堆 `defer`**：循环每轮都会累积到函数结束才执行，可能拖住大量文件句柄/内存；需要在循环内释放时，手动包一层作用域 `{ ... }`。
+5. **误以为循环里的 `defer` 会累积**：这是 Go 的语义，不是 Zig 的。Zig 的 `defer` 是块作用域，写在循环体里，每轮迭代结束就执行，不会拖到函数结束。真正要注意的是峰值：一轮之内申请很多资源、都 `defer` 到本轮末尾才释放，单轮的内存/句柄峰值照样可能很高；以及资源在循环外申请、循环外释放时，它会一直活到那个外层作用域结束。

@@ -1,8 +1,6 @@
 //! 对应文章: content/stdlib/containers.smd
 //! 由文章中的 zig 代码块按顺序组装: 补齐默认上下文 (std), 去除重复 import。
 //! 文章全部代码块均为完整 test, 无跳过内容。
-//! 注意: 文章正文称 AutoHashMap([]const u8, V) "按指针地址比较", 实际 0.17.1
-//! 直接 @compileError (见报告), 代码块本身无此用法, 未改动。
 
 const std = @import("std");
 
@@ -80,4 +78,26 @@ test "std.json parse and stringify" {
     defer aw.deinit();
     try std.json.Stringify.value(parsed.value, .{}, &aw.writer);
     try std.testing.expect(std.mem.find(u8, aw.written(), "\"port\":1990") != null);
+}
+
+test "getOrPut with temporary key (文章第 2 节片段的完整版)" {
+    const gpa = std.testing.allocator;
+    var map: std.StringHashMap(u32) = .init(gpa);
+    defer {
+        var it = map.keyIterator();
+        while (it.next()) |k| gpa.free(k.*);
+        map.deinit();
+    }
+
+    const tmp_key = "temporary";
+    const gop = try map.getOrPut(tmp_key);
+    if (!gop.found_existing) {
+        gop.key_ptr.* = gpa.dupe(u8, tmp_key) catch |err| {
+            _ = map.remove(tmp_key); // dupe 失败: 回滚刚插入的条目
+            return err;
+        };
+        gop.value_ptr.* = 0;
+    }
+    gop.value_ptr.* += 1;
+    try std.testing.expectEqual(@as(?u32, 1), map.get("temporary"));
 }

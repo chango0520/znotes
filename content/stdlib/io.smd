@@ -24,12 +24,14 @@ pub fn main(init: std.process.Init) !void {
     // 1) 无缓冲直写：适合一次性吐出字符串
     try Io.File.stdout().writeStreamingAll(io, "hello raw\n");
 
-    // 2) 带缓冲格式化输出：对 stdout/stderr/管道推荐用 writerStreaming
+    // 2) 带缓冲格式化输出：对 stdout/stderr/管道推荐用 writerStreaming。
+    //    File.writer 是 positional（pwrite，偏移从 0 开始）：stdout 被重定向到
+    //    文件时可能覆盖已有内容；writerStreaming 是顺序写，不碰偏移。
     var out_buf: [1024]u8 = undefined;
     var fw = Io.File.stdout().writerStreaming(io, &out_buf);
     const out = &fw.interface;
     try out.print("formatted: {d} + {d} = {d}\n", .{ 1, 2, 3 });
-    try out.flush(); // 必须 flush！否则缓冲区数据不会真正写出
+    try out.flush(); // 必须 flush！否则数据还留在用户态缓冲里（flush 只是交给 OS，不等于落盘，见踩坑 1）
 }
 ```
 
@@ -55,7 +57,7 @@ const s2: []const u8 = aw.written(); // "dynamic len=12345"
 
 # [4. 文件读写：整读 vs 流式按行]($heading.id("files"))
 
-小配置直接整读整写；大日志或数据文件一定要流式按行读，别把内存吃爆：
+小配置直接整读整写；大日志或数据文件流式按行读，别把内存吃爆——但注意下面 `takeDelimiter` 的写法有个前提：**单行必须能整个放进 reader buffer**，超长行会直接报错（见代码后说明）：
 
 ```zig
 const cwd = Io.Dir.cwd();
@@ -81,10 +83,17 @@ var fr = file.reader(io, &rbuf);
 const reader = &fr.interface;
 
 while (try reader.takeDelimiter('\n')) |line| {
-    // line 是指向 rbuf 的临时切片，跨轮使用需要自己 dupe
-    std.debug.print("{s}\n", .{line});
+    // line 是指向 rbuf 的临时切片，只在下一次读之前有效，跨轮使用需要自己 dupe
+    // CRLF 文件的行尾还会残留 '\r'（takeDelimiter 只去掉 '\n'），需要时 trimEnd
+    std.debug.print("{s}\n", .{std.mem.trimEnd(u8, line, "\r")});
 }
 ```
+
+> ⚠️ **`takeDelimiter` 的行长上限 = reader buffer 大小。** 上面 `rbuf` 只有 256 字节，某一行（含 `\n`）放不进 buffer 时返回 `error.StreamTooLong`，而且 **reader 状态不前进**——catch 住之后原样重试会死循环。处理办法三选一：
+>
+> - **报错终止**：把 buffer 开到足够大（如 4KB/64KB），超限就当数据损坏直接返回错误，适合行长有界的协议/日志；
+> - **跳过超长行**：catch `error.StreamTooLong` 后用 `try reader.discardDelimiterInclusive('\n')` 把这一行丢掉再继续；
+> - **真·任意长行**：改用 `reader.streamDelimiter(&aw.writer, '\n')` 把一行流式写进 `Io.Writer.Allocating`（注意它不消费分隔符，读完要再 `discardDelimiterInclusive('\n')` 或 `toss(1)`），代价是每行一次堆分配，记得给总长封顶防 DoS。
 
 # [5. 目录遍历]($heading.id("dir"))
 
@@ -94,14 +103,17 @@ defer dir.close(io);
 
 var it = dir.iterate();
 while (try it.next(io)) |entry| {
-    // entry.kind 是枚举，格式化用 {t}
+    // entry.name 指向迭代器内部缓冲，下一轮 next() 后失效，要保存必须 dupe
+    // entry.kind 是枚举（格式化用 {t}），但某些文件系统上可能是 .unknown，
+    // 不能无条件依赖它判断文件/目录，关键判断用 statFile 复核
     std.debug.print("{s} ({t})\n", .{ entry.name, entry.kind });
 }
 ```
 
 # [6. 踩坑预警]($heading.id("pitfalls"))
 
-1. **忘了 `flush()`**：带缓冲的 `File.Writer` 在退出函数或调用 `std.process.exit()` 时**不会自动刷盘**，输出直接消失。
-2. **`takeDelimiter` 返回的切片会复用缓冲**：下一轮读取会覆盖它，想存进列表/哈希表必须 `gpa.dupe(u8, line)`。
-3. **打开目录遍历要加 `.iterate = true`**：不加的话迭代会直接失败。
+1. **忘了 `flush()`**：带缓冲的 `File.Writer` 在退出函数或调用 `std.process.exit()` 时**不会自动 flush**，输出直接消失。注意 `flush()` 只是把用户态缓冲交给 OS，**不等于落盘**；真要断电耐久得再 `file.sync(io)`。
+2. **`takeDelimiter` 行长上限与切片复用**：单行放不进 reader buffer 就 `error.StreamTooLong` 且 reader 不前进（重试死循环，处理办法见第 4 节）；返回切片下一轮会被覆盖，想存进列表/哈希表必须 `gpa.dupe(u8, line)`；CRLF 残留的 `\r` 要自己 trim。
+3. **打开目录遍历要加 `.iterate = true`**：不加就迭代是 **illegal behavior**（安全模式可能 panic），不是能 `catch` 的错误，别指望运行时兜底。
 4. **`readFileAlloc` 必须传容量策略**：写 `.limited(N)` 显式封顶，别无脑放大上限。
+5. **`Io.Dir.cwd()` 不要 `close`**：它是特殊句柄（POSIX 上就是 `AT_FDCWD`），不是你打开的资源；只有自己 `openDir` 拿到的 `Dir` 才需要 `defer dir.close(io)`。
