@@ -14,7 +14,29 @@
 1. **流式 LLM 客户端**：通过 `std.http.Client` 发 `POST /v1/chat/completions`（`stream: true`），请求体**真正带上 `tools` 定义**，从 SSE 流里边读边拼 `delta.content` 与分片到达的 `delta.tool_calls.function.arguments`；
 2. **四个核心工具**：`read`、`write`、`edit` 绑定在工作区 `Io.Dir` 上做**路径沙箱**；`bash` **不是沙箱**——它以你的全部权限执行命令，靠执行前确认、超时和环境白名单保命。这一条先说清，免得把演示代码当安全边界用。
 
-# [2. SSE 解析：先修长行，再谈健壮性]($heading.id("sse"))
+# [2. 先认识 SSE：它是什么？]($heading.id("what-is-sse"))
+
+上一篇流程图第 3 步写的是「模型推理，SSE 流式返回」——先说清 SSE 是什么，再看解析器怎么读它。
+
+SSE 全称 **Server-Sent Events**（服务器推送事件）。它解决的问题很具体：普通 HTTP 是「发请求 → 等完整响应 → 结束」，而模型生成几百上千个 token 要几秒到几十秒，等全部生成完才返回，用户就得对着空白干等。SSE 让服务器在**同一个 HTTP 响应里一段段往外推**，生成一点推一点，你在聊天界面看到的打字机效果就是它。
+
+长什么样？响应头声明 `Content-Type: text/event-stream`，正文是纯文本事件流，每条事件以 `data: ` 开头、空行分隔，最后用 `[DONE]` 收尾：
+
+```
+data: {"choices":[{"delta":{"content":"你"}}]}
+
+data: {"choices":[{"delta":{"content":"好"}}]}
+
+data: [DONE]
+```
+
+就这么简单：没有二进制帧、没有握手协议，就是一行行文本。`delta` 是「增量」的意思——每条事件只带新生成的碎片，客户端把碎片按顺序拼起来才是完整回答。工具调用也一样，`delta.tool_calls` 里的 `arguments` 是 JSON 字符串碎片，一片片到达，拼完才能解析。
+
+为什么不用 WebSocket？SSE 是服务器到客户端的**单向**推送，WebSocket 是双向通道。LLM 场景恰好是单向的：你发一次请求，模型哗哗往回吐，中间不需要你插话。单向够用、还复用普通 HTTP，所以 OpenAI、DeepSeek 等各家的流式接口用的都是 SSE。
+
+但有个关键难点先说在前面：**网络分片和事件边界毫无关系**。TCP 只保证字节按序到达，不保证一次 `read` 读到的正好是一条完整事件——一条 `data:` 可能被切成三段到达，也可能三条事件挤在一次读取里。所以解析器不能假设「读到一行 = 一条事件」，必须自己攒字节、按行切分、再按空行组装事件。这正是下一节要处理的事。
+
+# [3. SSE 解析：先修长行，再谈健壮性]($heading.id("sse"))
 
 旧版解析器用 `reader.takeDelimiter('\n')` 逐行读，有个系统性盲区：**行长受 reader 内部 buffer 上限约束**，超了返回 `error.StreamTooLong` 整条流挂掉。而单测用 `Io.Reader.fixed(全文)`，buffer 就是全文，永远测不出来。真实场景里模型写一个 >4KB 的文件，`arguments` 单行 JSON 必然超限——核心用例直接挂。
 
@@ -57,7 +79,7 @@ pub fn readLineAlloc(arena: std.mem.Allocator, reader: *Io.Reader, max_bytes: us
 
 单测不需要网络，但要测长行就不能只用 `Reader.fixed`——把 SSE 写进临时文件、用 256 字节小 buffer 的 file reader 读，`arguments` 单行 >8KB 必须过。examples 里就是这么测的。
 
-# [3. 请求体必须带 tools（`OpenAiProvider`）]($heading.id("client"))
+# [4. 请求体必须带 tools（`OpenAiProvider`）]($heading.id("client"))
 
 旧版最大的坑不在解析，在发送：请求体只有 `model`/`stream`/`messages`，**没有 `tools`**。不带工具定义，真实模型根本不知道 `read`/`write`/`edit`/`bash` 存在，永远不会调工具；而下一篇的 mock 服务端不看请求体、无条件返回 tool_call，所以端到端测试绿得毫无意义。
 
@@ -100,7 +122,7 @@ if (tools.len > 0) {
 
 已知限制如实说：`std.http.Client` 这里没有请求超时，上游挂起 agent 就挂起；也没有重试。真要日常用，这两样得在 CLI 层补（或换带超时的传输层）。
 
-# [4. 工具权限模型：三个沙箱 + 一个不是]($heading.id("tools"))
+# [5. 工具权限模型：三个沙箱 + 一个不是]($heading.id("tools"))
 
 先把模型说清，再看代码：
 
