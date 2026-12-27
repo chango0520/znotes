@@ -5,7 +5,7 @@
 .layout = "doc.shtml",
 ---
 
-> 完整可编译实现是仓库里的 `examples/src/mini_pi.zig` 单文件（17 个测试，CI 全量跑），本篇代码块是与之对应的节选。接上一篇 [Mini-Pi（一）](/projects/mini-pi-core/)。
+> 完整可编译实现是仓库里的 `examples/src/mini_pi.zig` 单文件（22 个测试，CI 全量跑），本篇代码块是与之对应的节选。接上一篇 [Mini-Pi（一）](/projects/mini-pi-core/)。
 
 # [1. 这一篇要解决哪两件事？]($heading.id("goal"))
 
@@ -52,7 +52,8 @@ pub fn readLineAlloc(arena: std.mem.Allocator, reader: *Io.Reader, max_bytes: us
 - **`finish_reason`**：捕获并带回 core 层，`length`/`content_filter` 时拒绝执行工具调用；
 - **id/name 重发去重**：规范端点只在第一片给 id/name，有些兼容端点每片重发完整值，盲目 append 会拼成 `call_1call_1`/`readread`。启发式合并：新片以已有内容为前缀是重发完整值、替换；已有内容以新片为前缀是重发、忽略；否则当增量片段 append；
 - **半截槽位报错**：index 跳号留下的全空槽位跳过，有 arguments 没 id/name 的半截槽位报 `InvalidToolCall`，不造空 id 调用；
-- CRLF、首行 BOM、注释行、usage 尾随块都正常处理；每块 JSON 用独立 arena 解析完即释放（挂在 gpa 上，别挂在轮次 arena 上，否则中间块累积不回收）。
+- CRLF、首行 BOM、注释行都正常处理；每块 JSON 用独立 arena 解析完即释放（挂在 gpa 上，别挂在轮次 arena 上，否则中间块累积不回收）；
+- **usage 尾随块**：请求带 `stream_options: {include_usage: true}` 后，流末尾多一个 `choices: []`、只有 `usage: {prompt_tokens, completion_tokens}` 的块。旧版当垃圾忽略，现在解析进 `AssistantTurn.usage` 喂给上一篇的 meter；普通块里 `usage: null` 要容忍，上游干脆不给 usage 时保持 `null`（meter 显示 `?`，不拿 0 冒充）。个别兼容端点不认 `stream_options` 会 400，真撞上再把它做成可关选项。
 
 单测不需要网络，但要测长行就不能只用 `Reader.fixed`——把 SSE 写进临时文件、用 256 字节小 buffer 的 file reader 读，`arguments` 单行 >8KB 必须过。examples 里就是这么测的。
 

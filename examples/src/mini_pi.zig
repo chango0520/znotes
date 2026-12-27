@@ -36,13 +36,130 @@ pub const Message = struct {
     tool_call_id: ?[]const u8 = null,
 };
 
+/// 单轮 token 用量。上游不给 usage 时为 null——meter 显示未知，
+/// 绝不拿 0 冒充（0 会让人以为这轮免费）。
+pub const Usage = struct {
+    prompt_tokens: u64 = 0,
+    completion_tokens: u64 = 0,
+};
+
 pub const AssistantTurn = struct {
     content: []const u8 = "",
     tool_calls: []const ToolCall = &.{},
     /// 上游 finish_reason（"stop"/"tool_calls"/"length"/"content_filter"...）。
     /// length/content_filter 表示输出被截断，loop 会拒绝执行其中的工具调用。
     finish_reason: ?[]const u8 = null,
+    /// 本轮 token 用量（SSE 尾随 usage 块解析而来）；上游没给则 null。
+    usage: ?Usage = null,
 };
+
+/// Meter：一行实时显示轮数/工具数/token/耗时（学 Freehand 的 meter）。
+/// 为什么值得做：agent 的费用主要来自每轮全量重发历史，不盯着数字，
+/// 「极简 prompt 省多少」「工具输出截断省多少」全是体感、没有证据。
+/// 单价默认 0 = 不显示费用（各家/中转站价格不一，写死必然错）；
+/// 配了每百万 token 单价才显示估算费用，币种由调用方自己约定。
+pub const Meter = struct {
+    turns: usize = 0,
+    tool_calls: usize = 0,
+    prompt_tokens: u64 = 0,
+    completion_tokens: u64 = 0,
+    /// 有 usage 数据的轮数；< turns 说明 token 总数只是下限。
+    usage_turns: usize = 0,
+    elapsed_ms: u64 = 0,
+    prompt_price_per_million: f64 = 0,
+    completion_price_per_million: f64 = 0,
+
+    pub fn recordTurn(self: *Meter, usage: ?Usage, tool_calls: usize) void {
+        self.turns += 1;
+        self.tool_calls += tool_calls;
+        if (usage) |u| {
+            self.usage_turns += 1;
+            self.prompt_tokens += u.prompt_tokens;
+            self.completion_tokens += u.completion_tokens;
+        }
+    }
+
+    pub fn estimatedCost(self: Meter) f64 {
+        return @as(f64, @floatFromInt(self.prompt_tokens)) / 1_000_000.0 * self.prompt_price_per_million +
+            @as(f64, @floatFromInt(self.completion_tokens)) / 1_000_000.0 * self.completion_price_per_million;
+    }
+
+    fn fmtTokens(arena: std.mem.Allocator, n: u64) ![]const u8 {
+        if (n < 1000) return arena.print("{d}", .{n});
+        return arena.print("{d:.1}k", .{@as(f64, @floatFromInt(n)) / 1000.0});
+    }
+
+    /// 一行输出，如：
+    /// [meter] turns=3 tools=5 prompt=12.3k completion=1.2k elapsed=8.4s
+    /// 无 usage 数据时 token 显示 ?（未知不是 0）；部分轮次有数据时
+    /// 末尾标 (partial)，提醒总数只是下限。
+    pub fn format(self: Meter, arena: std.mem.Allocator) ![]u8 {
+        var aw: Io.Writer.Allocating = .init(arena);
+        const w = &aw.writer;
+        try w.print("[meter] turns={d} tools={d} ", .{ self.turns, self.tool_calls });
+        if (self.usage_turns == 0) {
+            try w.writeAll("prompt=? completion=? ");
+        } else {
+            try w.print("prompt={s} completion={s} ", .{
+                try fmtTokens(arena, self.prompt_tokens),
+                try fmtTokens(arena, self.completion_tokens),
+            });
+        }
+        try w.print("elapsed={d:.1}s", .{@as(f64, @floatFromInt(self.elapsed_ms)) / 1000.0});
+        if (self.prompt_price_per_million > 0 or self.completion_price_per_million > 0) {
+            try w.print(" cost~{d:.4}", .{self.estimatedCost()});
+        }
+        if (self.usage_turns > 0 and self.usage_turns < self.turns) {
+            try w.writeAll(" (partial usage)");
+        }
+        return aw.written();
+    }
+};
+
+/// System prompt 两种模式（对照实验用，见文章）：
+/// full 是正常版，把工具纪律和安全边界说清；minimal 学 Freehand
+/// 只留约 200 词运行时说明，决策全甩给模型。同一任务两遍跑、
+/// 用 meter 对比 token，就是这个开关存在的全部理由。
+/// 警告：极简 prompt 在弱模型/中转站降智时更容易崩（工具调用
+/// 错误率飙升），它省的是 token，赌的是模型档位；工具集和
+/// bash 权限确认在两种模式下都不许砍。
+pub const PromptMode = enum { full, minimal };
+
+pub const full_system_prompt =
+    \\You are Mini-Pi, a coding agent working inside a workspace.
+    \\You have tools: read, write, edit (workspace-relative paths only;
+    \\.git and .env are refused) and bash (POSIX sh, full user
+    \\permissions, every command needs user approval).
+    \\Rules:
+    \\- Read files before editing them; prefer edit over rewriting whole files.
+    \\- Keep tool outputs small: read only what you need.
+    \\- If a tool returns an error, read it and fix your call; do not repeat
+    \\  the identical failing call.
+    \\- Never try to read secrets (.env, ~/.ssh, tokens), even via bash.
+    \\- When the task is done, reply with a short summary and stop.
+    \\- Be concise. No filler, no repeating the user's request back.
+;
+
+pub const minimal_system_prompt =
+    \\You are a coding agent in a workspace. Tools: read, write, edit
+    \\(relative paths only), bash (sh; user approves each command).
+    \\Do the task directly. Read before editing. Fix tool errors
+    \\instead of repeating them. Never read secrets. When done,
+    \\summarize briefly and stop. Be concise.
+;
+
+pub fn systemPrompt(mode: PromptMode) []const u8 {
+    return switch (mode) {
+        .full => full_system_prompt,
+        .minimal => minimal_system_prompt,
+    };
+}
+
+/// 调用方把返回值塞进 messages[0] 即可；loop 本身不注入 system
+/// 消息——历史归调用方管，loop 偷偷加消息会破坏会话回放一致性。
+pub fn systemMessage(mode: PromptMode) Message {
+    return .{ .role = .system, .content = systemPrompt(mode) };
+}
 
 pub const Tool = struct {
     name: []const u8,
@@ -74,6 +191,8 @@ pub const Event = union(enum) {
     tool_start: ToolCall,
     tool_done: struct { id: []const u8, output: []const u8, is_error: bool },
     turn_limit: usize,
+    /// 每轮校验通过后广播当前 meter 快照，CLI 拿它刷一行状态栏。
+    meter_update: Meter,
 };
 
 pub const LoopConfig = struct {
@@ -84,6 +203,12 @@ pub const LoopConfig = struct {
     /// 单个工具输出进历史的上限（字节），超出截断并标注。
     /// 工具输出每轮全量重发，不封顶上下文和费用是 O(n²) 膨胀。
     max_tool_output_bytes: usize = 32 * 1024,
+    /// 给了 io 才能量耗时（0.17 的时钟在 Io 上）；null 时 meter
+    /// 的 elapsed 恒为 0。core 层保持零依赖，所以 io 可选注入。
+    io: ?Io = null,
+    /// meter 费用估算单价（每百万 token）；0 = 不显示费用。
+    prompt_price_per_million: f64 = 0,
+    completion_price_per_million: f64 = 0,
 };
 
 pub const LoopResult = struct {
@@ -91,6 +216,8 @@ pub const LoopResult = struct {
     final_text: []const u8,
     /// true 时 final_text 只是最后一轮的中间文本，不是模型给出的最终答复。
     hit_limit: bool,
+    /// 本次运行的 meter 汇总（轮数/工具数/token/耗时）。
+    meter: Meter = .{},
 };
 
 pub fn findTool(tools: []const Tool, name: []const u8) ?Tool {
@@ -134,10 +261,19 @@ pub fn runAgentLoop(
     on_event: ?*const fn (ctx: ?*anyopaque, ev: Event) void,
 ) !LoopResult {
     var last_text: []const u8 = "";
+    var meter: Meter = .{
+        .prompt_price_per_million = cfg.prompt_price_per_million,
+        .completion_price_per_million = cfg.completion_price_per_million,
+    };
+    const start = if (cfg.io) |io| Io.Clock.Timestamp.now(io, .awake) else null;
 
     for (0..cfg.max_steps) |step| {
         const turn = try provider.complete(arena, messages.items, tools);
         try validateTurn(turn, cfg);
+        // 校验通过才记账：被拒的 turn 没进历史，也不该进 meter。
+        meter.recordTurn(turn.usage, turn.tool_calls.len);
+        if (start) |s| meter.elapsed_ms = @intCast(@max(0, s.untilNow(cfg.io.?).raw.toMilliseconds()));
+        if (on_event) |cb| cb(event_ctx, .{ .meter_update = meter });
         try messages.ensureUnusedCapacity(arena, 1 + turn.tool_calls.len);
 
         if (turn.content.len > 0) {
@@ -151,7 +287,7 @@ pub fn runAgentLoop(
         });
 
         if (turn.tool_calls.len == 0) {
-            return .{ .turns = step + 1, .final_text = last_text, .hit_limit = false };
+            return .{ .turns = step + 1, .final_text = last_text, .hit_limit = false, .meter = meter };
         }
 
         for (turn.tool_calls) |call| {
@@ -185,7 +321,7 @@ pub fn runAgentLoop(
     }
 
     if (on_event) |cb| cb(event_ctx, .{ .turn_limit = cfg.max_steps });
-    return .{ .turns = cfg.max_steps, .final_text = last_text, .hit_limit = true };
+    return .{ .turns = cfg.max_steps, .final_text = last_text, .hit_limit = true, .meter = meter };
 }
 
 // ===========================================================================
@@ -256,6 +392,9 @@ const SseChunk = struct {
     /// 上游错误块 {"error": {...}}：choices 为空但这不是成功，
     /// 旧版会静默吞掉返回空 turn，必须报错。
     @"error": ?std.json.Value = null,
+    /// 尾随 usage 块（请求带 stream_options.include_usage 才有）：
+    /// choices 为空、只有 usage。普通块里 usage 为 null 或缺失。
+    usage: ?Usage = null,
 };
 
 /// id/name 的增量拼接。规范端点只在第一片给 id/name，后续片省略；
@@ -281,6 +420,7 @@ const SseParser = struct {
     content: std.ArrayList(u8) = .empty,
     tool_bufs: std.ArrayList(StreamToolCallBuf) = .empty,
     finish_reason: ?[]const u8 = null,
+    usage: ?Usage = null,
     delta_ctx: ?*anyopaque,
     on_text_delta: ?*const fn (ctx: ?*anyopaque, text: []const u8) void,
 
@@ -296,7 +436,10 @@ const SseParser = struct {
         }) catch return error.InvalidSseChunk;
 
         if (parsed.value.@"error" != null) return error.UpstreamError;
-        if (parsed.value.choices.len == 0) return; // usage 等尾随块，忽略
+        // usage 块 choices 为空但不是垃圾：记下来给 meter。
+        // 有些端点在普通块里也带 usage，以最后一次为准。
+        if (parsed.value.usage) |u| self.usage = u;
+        if (parsed.value.choices.len == 0) return;
         const choice = parsed.value.choices[0];
         if (choice.finish_reason) |fr| {
             self.finish_reason = try self.arena.dupe(u8, fr);
@@ -348,6 +491,7 @@ const SseParser = struct {
             .content = self.content.items,
             .tool_calls = calls.items,
             .finish_reason = self.finish_reason,
+            .usage = self.usage,
         };
     }
 };
@@ -435,6 +579,13 @@ pub fn buildRequestBody(
     try jw.write(model);
     try jw.objectField("stream");
     try jw.write(true);
+    // 不带 include_usage，流末尾就没有 usage 块，meter 只能显示 ?。
+    // 个别兼容端点不认 stream_options 会 400——真撞上再做成可关选项。
+    try jw.objectField("stream_options");
+    try jw.beginObject();
+    try jw.objectField("include_usage");
+    try jw.write(true);
+    try jw.endObject();
     try jw.objectField("messages");
     try jw.beginArray();
     for (messages) |m| {
@@ -1588,4 +1739,158 @@ test "e2e: mock SSE server validates auth and tools, write + session replay" {
         try testing.expectEqualStrings(a.content, b.content);
         try testing.expectEqual(a.tool_calls.len, b.tool_calls.len);
     }
+}
+
+test "sse: usage tail chunk parsed; missing usage stays null" {
+    var arena_state = testArena();
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    // include_usage 的标准形态：普通块 usage=null，
+    // 最后多一个 choices=[] 的 usage 块，然后 [DONE]。
+    const sse =
+        "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}],\"usage\":null}\n\n" ++
+        "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":1234,\"completion_tokens\":56,\"total_tokens\":1290}}\n\n" ++
+        "data: [DONE]\n\n";
+    var r = Io.Reader.fixed(sse);
+    const turn = try parseSseStream(arena, &r, .{}, null, null);
+    try testing.expectEqualStrings("hi", turn.content);
+    try testing.expectEqual(@as(u64, 1234), turn.usage.?.prompt_tokens);
+    try testing.expectEqual(@as(u64, 56), turn.usage.?.completion_tokens);
+
+    // 端点不给 usage：null，不是 0，meter 才能显示未知。
+    var r2 = Io.Reader.fixed("data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\ndata: [DONE]\n\n");
+    const turn2 = try parseSseStream(arena, &r2, .{}, null, null);
+    try testing.expect(turn2.usage == null);
+}
+
+test "buildRequestBody: stream_options include_usage sent" {
+    var arena_state = testArena();
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const body = try buildRequestBody(arena, "m", &.{.{ .role = .user, .content = "hi" }}, &.{});
+    const parsed = try std.json.parseFromSlice(std.json.Value, arena, body, .{});
+    const opts = parsed.value.object.get("stream_options").?.object;
+    try testing.expect(opts.get("include_usage").?.bool);
+}
+
+test "meter: accumulation, format, unknown and partial usage, cost" {
+    var arena_state = testArena();
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    var m: Meter = .{};
+    m.recordTurn(.{ .prompt_tokens = 10_000, .completion_tokens = 1_000 }, 2);
+    m.recordTurn(.{ .prompt_tokens = 2_300, .completion_tokens = 200 }, 3);
+    m.recordTurn(null, 0); // 这轮上游没给 usage
+    m.elapsed_ms = 8_400;
+    try testing.expectEqual(@as(usize, 3), m.turns);
+    try testing.expectEqual(@as(usize, 5), m.tool_calls);
+    try testing.expectEqual(@as(u64, 12_300), m.prompt_tokens);
+    const line = try m.format(arena);
+    try testing.expectEqualStrings(
+        "[meter] turns=3 tools=5 prompt=12.3k completion=1.2k elapsed=8.4s (partial usage)",
+        line,
+    );
+
+    // 全无 usage：显示 ? 不显示 0；没配单价不显示费用。
+    var m2: Meter = .{};
+    m2.recordTurn(null, 1);
+    const line2 = try m2.format(arena);
+    try testing.expectEqualStrings(
+        "[meter] turns=1 tools=1 prompt=? completion=? elapsed=0.0s",
+        line2,
+    );
+
+    // 配了单价才显示估算费用：12.3k*2/M + 1.2k*8/M = 0.0342
+    m.prompt_price_per_million = 2;
+    m.completion_price_per_million = 8;
+    try testing.expectApproxEqAbs(@as(f64, 0.0342), m.estimatedCost(), 1e-9);
+    const line3 = try m.format(arena);
+    try testing.expect(std.mem.find(u8, line3, "cost~0.0342") != null);
+}
+
+test "agent loop: meter events and LoopResult summary" {
+    var arena_state = testArena();
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const Mock = struct {
+        step: usize = 0,
+        fn complete(ctx: *anyopaque, a: std.mem.Allocator, _: []const Message, _: []const Tool) !AssistantTurn {
+            const self: *@This() = @ptrCast(@alignCast(ctx));
+            defer self.step += 1;
+            if (self.step == 0) {
+                const calls = try a.dupe(ToolCall, &.{.{
+                    .id = "c1",
+                    .name = "echo",
+                    .arguments_json = "{}",
+                }});
+                return .{ .tool_calls = calls, .usage = .{ .prompt_tokens = 100, .completion_tokens = 10 } };
+            }
+            return .{ .content = "done", .usage = .{ .prompt_tokens = 150, .completion_tokens = 20 } };
+        }
+    };
+    const Echo = struct {
+        fn run(_: *anyopaque, _: std.mem.Allocator, _: []const u8) ![]const u8 {
+            return "ok";
+        }
+    };
+    const Recorder = struct {
+        meter_events: usize = 0,
+        last: Meter = .{},
+        fn onEvent(ctx: ?*anyopaque, ev: Event) void {
+            const self: *@This() = @ptrCast(@alignCast(ctx.?));
+            if (ev == .meter_update) {
+                self.meter_events += 1;
+                self.last = ev.meter_update;
+            }
+        }
+    };
+    var mock: Mock = .{};
+    var rec: Recorder = .{};
+    var dummy: u8 = 0;
+    const tools = [_]Tool{.{
+        .name = "echo",
+        .description = "echo",
+        .parameters_json = "{\"type\":\"object\"}",
+        .ctx = &dummy,
+        .execute_fn = Echo.run,
+    }};
+    var msgs: std.ArrayList(Message) = .empty;
+    try msgs.append(arena, systemMessage(.minimal));
+    try msgs.append(arena, .{ .role = .user, .content = "go" });
+    const res = try runAgentLoop(
+        arena,
+        .{ .ctx = &mock, .complete_fn = Mock.complete },
+        &tools,
+        &msgs,
+        .{ .io = testing.io },
+        &rec,
+        Recorder.onEvent,
+    );
+    // 每轮一条 meter 事件，快照是累加值不是单轮值。
+    try testing.expectEqual(@as(usize, 2), rec.meter_events);
+    try testing.expectEqual(@as(u64, 250), rec.last.prompt_tokens);
+    try testing.expectEqual(@as(usize, 2), res.meter.turns);
+    try testing.expectEqual(@as(usize, 1), res.meter.tool_calls);
+    try testing.expectEqual(@as(u64, 250), res.meter.prompt_tokens);
+    try testing.expectEqual(@as(u64, 30), res.meter.completion_tokens);
+    try testing.expectEqual(@as(usize, 2), res.meter.usage_turns);
+}
+
+test "prompt modes: full vs minimal selection" {
+    try testing.expectEqualStrings(full_system_prompt, systemPrompt(.full));
+    try testing.expectEqualStrings(minimal_system_prompt, systemPrompt(.minimal));
+    // 极简版必须真的极简（对照实验的前提），且工具与安全底线不能砍：
+    // bash 确认和不读密钥两条，两种模式都得在。
+    try testing.expect(minimal_system_prompt.len < full_system_prompt.len);
+    try testing.expect(minimal_system_prompt.len < 400);
+    for ([_][]const u8{ full_system_prompt, minimal_system_prompt }) |p| {
+        try testing.expect(std.mem.find(u8, p, "bash") != null);
+        try testing.expect(std.mem.find(u8, p, "secrets") != null);
+    }
+    const msg = systemMessage(.full);
+    try testing.expectEqual(Role.system, msg.role);
+    try testing.expectEqualStrings(full_system_prompt, msg.content);
 }

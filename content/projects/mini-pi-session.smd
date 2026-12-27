@@ -5,7 +5,7 @@
 .layout = "doc.shtml",
 ---
 
-> 完整可编译实现是仓库里的 `examples/src/mini_pi.zig` 单文件（17 个测试，CI 全量跑），本篇代码块是与之对应的节选。前两篇：[核心循环](/projects/mini-pi-core/) · [SSE 与工具权限模型](/projects/mini-pi-sse/)。
+> 完整可编译实现是仓库里的 `examples/src/mini_pi.zig` 单文件（22 个测试，CI 全量跑），本篇代码块是与之对应的节选。前两篇：[核心循环](/projects/mini-pi-core/) · [SSE 与工具权限模型](/projects/mini-pi-sse/)。
 
 # [1. 为什么 `pi` 用 Append-Only JSONL 存会话？]($heading.id("why-jsonl"))
 
