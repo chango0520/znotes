@@ -187,14 +187,14 @@ accept 循环本身也要防自旋：fd 耗尽（EMFILE）时 `continue` 立刻�
 ```zig
 pub fn shutdown(self: *HttpServer) void {
     if (self.stopping.swap(true, .acq_rel)) return;
-    // 1. shutdown 监听 socket,唤醒阻塞中的 accept
+    // 1. 监听 socket 包装成 Stream 调 shutdown，以打断阻塞中的 accept
     const listener_stream: Io.net.Stream = .{ .socket = self.listener.socket };
     listener_stream.shutdown(self.io, .both) catch {};
     // 2. 关队列,唤醒等任务的 worker
     self.queue.close();
     // 3. shutdown 所有活跃连接,唤醒阻塞在 receiveHead/respond 的 worker
     self.shutdownActive();
-    // 4. join 全部线程
+    // 4. join 全部线程（完整版单独记录已启动线程数，防部分 spawn 失败越界）
     if (self.accept_thread) |t| t.join();
     for (self.workers) |t| t.join();
     // 5. 排队中没被取走的连接统一关闭(不排空处理,否则每个都可能拖到超时)

@@ -85,7 +85,7 @@ test "std.mem split and trim" {
     const raw = "  alpha, beta,,gamma \n";
     const trimmed = std.mem.trim(u8, raw, " \t\r\n");
 
-    // splitScalar 保留空段；tokenizeAny 跳过连续分隔符
+    // splitScalar 保留空段；tokenizeAny 把 ", " 里的每个字符都当分隔符并跳过连续分隔符
     var it = std.mem.tokenizeAny(u8, trimmed, ", ");
     var count: usize = 0;
     while (it.next()) |tok| : (count += 1) {
@@ -99,7 +99,7 @@ test "std.mem split and trim" {
 
 - 按列位置切、连续逗号算空列：用 `splitScalar`。注意它只是逗号切分，**不是 CSV 解析**——引号内的逗号、转义引号它都不处理，真要读 CSV 得自己写状态机或找库。
 - 拆分空白或脏分隔符（跳过空段）：用 `tokenizeScalar` / `tokenizeAny`。
-- 判断字符串相等用 `std.mem.eql(u8, a, b)`，别写 `a == b`（那比的是指针和长度）。
+- 判断字符串相等用 `std.mem.eql(u8, a, b)`，不能写 `a == b`（Zig 不允许直接用 `==` 比较切片，会编译报错；比较 `.ptr` 也只比地址不比内容）。
 
 # [4. `std.json`：结构体直解析与序列化]($heading.id("json"))
 
@@ -118,7 +118,7 @@ test "std.json parse and stringify" {
         \\{"name":"znotes","port":1990}
     ;
     const parsed = try std.json.parseFromSlice(Config, gpa, input, .{
-        .ignore_unknown_fields = true,
+        .ignore_unknown_fields = true, // 适合消费外部 API；本地配置建议 false 防拼写静默失效
     });
     defer parsed.deinit();
 

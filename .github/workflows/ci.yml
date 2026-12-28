@@ -24,9 +24,15 @@ jobs:
         uses: mlugg/setup-zig@v2
         with:
           version: 0.17.1
+      - name: Check formatting
+        working-directory: examples
+        run: zig fmt --check src build.zig build_zig_demo/build.zig build_zig_demo/src
       - name: Run example tests
         working-directory: examples
         run: zig build test --summary all
+      - name: Verify build_zig_demo
+        working-directory: examples/build_zig_demo
+        run: zig build check test run --summary all -- hello
 
   site:
     name: site (zine build)

@@ -98,6 +98,7 @@ pub fn handleSession(reader: *Io.Reader, writer: *Io.Writer) !usize {
 pub fn serveClient(io: Io, stream: Io.net.Stream) void {
     defer stream.close(io);
 
+    // rbuf 同时决定单行上限，超 1024 字节会返回 error.StreamTooLong 并断开连接
     var rbuf: [1024]u8 = undefined;
     var wbuf: [1024]u8 = undefined;
     var sr = stream.reader(io, &rbuf);
@@ -152,3 +153,5 @@ test "handleSession without real socket" {
 # [7. 往生产级再走一步]($heading.id("next"))
 
 这个示例为了聚焦解耦，采用了最直观的「一个连接一个线程」模型。真要放线上扛高并发，需要把 `std.Thread.spawn` 换成**固定大小线程池**或者异步 I/O 调度——但好消息是：**因为业务对话早已抽进了 `protocol.zig`，改并发模型时协议层一行代码都不用动。**
+
+下一步可以继续看 [迷你 HTTP 服务器](/projects/http-server/)（把协议层换成 `std.http.Server`），以及 [生产化 HTTP 服务器](/projects/http-server-prod/)（补齐固定线程池、背压、超时与优雅关闭）。

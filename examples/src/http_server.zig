@@ -45,7 +45,7 @@ pub fn handleConnection(reader: *Io.Reader, writer: *Io.Writer) !void {
     var server = http.Server.init(reader, writer);
     while (true) {
         var req = server.receiveHead() catch |err| switch (err) {
-            error.HttpConnectionClosing => return,
+            error.HttpConnectionClosing => return, // 客户端正常关闭 keep-alive 连接
             else => return err,
         };
 

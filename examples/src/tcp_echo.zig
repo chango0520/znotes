@@ -40,6 +40,7 @@ pub fn handleSession(reader: *Io.Reader, writer: *Io.Writer) !usize {
 pub fn serveClient(io: Io, stream: Io.net.Stream) void {
     defer stream.close(io);
 
+    // rbuf 同时决定单行上限，超 1024 字节会返回 error.StreamTooLong 并断开连接
     var rbuf: [1024]u8 = undefined;
     var wbuf: [1024]u8 = undefined;
     var sr = stream.reader(io, &rbuf);

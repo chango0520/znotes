@@ -69,7 +69,7 @@ test "tmpDir file test with walk and stat" {
 
 fn writeAtomic(dir: Io.Dir, io: Io, file_path: []const u8, data: []const u8) !void {
     var af = try dir.createFileAtomic(io, file_path, .{
-        .replace = true,  // 目标已存在时允许替换
+        .replace = true, // 目标已存在时允许替换
         .make_path = true, // 自动创建父目录
     });
     defer af.deinit(io); // 即使中途失败也会清理临时文件

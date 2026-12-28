@@ -68,13 +68,13 @@ pub fn LruCache(comptime K: type, comptime V: type) type {
             if (self.map.count() == self.capacity) {
                 if (self.tail) |old| {
                     self.detach(old);
-                    _ = self.map.remove(old.key);
+                    _ = self.map.remove(old.key); // 须在 destroy 前移除，防止 map key 悬垂
                     self.allocator.destroy(old);
                 }
             }
 
             node.* = .{ .key = key, .value = value };
-            self.map.putAssumeCapacity(key, node);
+            self.map.putAssumeCapacity(key, node); // 前面已 ensureUnusedCapacity(1)
             self.pushFront(node);
         }
 
@@ -91,19 +91,19 @@ pub fn LruCache(comptime K: type, comptime V: type) type {
             node.next = self.head;
             if (self.head) |old_head| old_head.prev = node;
             self.head = node;
-            if (self.tail == null) self.tail = node;
+            if (self.tail == null) self.tail = node; // 空表插入时 head/tail 指向同一节点
         }
 
         fn detach(self: *Self, node: *Node) void {
             if (node.prev) |prev| {
                 prev.next = node.next;
             } else {
-                self.head = node.next;
+                self.head = node.next; // 摘的是头节点
             }
             if (node.next) |next| {
                 next.prev = node.prev;
             } else {
-                self.tail = node.prev;
+                self.tail = node.prev; // 摘的是尾节点
             }
             node.prev = null;
             node.next = null;
@@ -170,13 +170,14 @@ pub fn TaskQueue(comptime T: type, comptime cap: usize) type {
             try q.mutex.lock(q.io);
             defer q.mutex.unlock(q.io);
 
+            // while 防虚假唤醒，同时在 close 后立刻退出等待
             while (q.len == cap and !q.closed) {
                 try q.not_full.wait(q.io, &q.mutex);
             }
             if (q.closed) return error.QueueClosed;
 
             q.buf[q.tail] = item;
-            q.tail = (q.tail + 1) % cap;
+            q.tail = (q.tail + 1) % cap; // cap > 0 已在编译期检查
             q.len += 1;
             q.not_empty.signal(q.io);
         }
@@ -188,6 +189,7 @@ pub fn TaskQueue(comptime T: type, comptime cap: usize) type {
             while (q.len == 0 and !q.closed) {
                 try q.not_empty.wait(q.io, &q.mutex);
             }
+            // 关闭后允许消费者先排空剩余元素，只有彻底空了才返回 QueueClosed
             if (q.len == 0 and q.closed) return error.QueueClosed;
 
             const item = q.buf[q.head];
@@ -198,6 +200,7 @@ pub fn TaskQueue(comptime T: type, comptime cap: usize) type {
         }
 
         pub fn close(q: *Self) void {
+            // 在锁内修改 closed 并广播两个条件变量，避免丢失唤醒
             q.mutex.lockUncancelable(q.io);
             q.closed = true;
             q.not_empty.broadcast(q.io);

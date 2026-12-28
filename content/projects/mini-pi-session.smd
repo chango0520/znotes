@@ -15,17 +15,17 @@
 - **崩溃恢复简单**：进程被 `kill -9` 时前面写完的行完好，只需处理最后一条可能写一半的残行；
 - **好排查、好迁移**：`cat session.jsonl`、`jq`、`grep` 直接肉眼看全过程。
 
-但旧版实现有三个洞，这篇逐个补上：尾行只容忍不修复、中间坏行静默丢弃、长行读不回来。
+实现 JSONL 会话时有三个常见陷阱，这篇逐个避开：尾行只容忍不修复、中间坏行静默丢弃、长行读不回来。
 
 # [2. `SessionStore`：尾行修复是闭环，不是容忍]($heading.id("store"))
 
-旧版 `loadMessages` 对任何解析失败的行都 `continue` 跳过。问题有三：
+如果朴素地对任何解析失败的行都 `continue` 跳过，会产生三个严重问题：
 
 1. **中间坏行静默丢弃**：丢一条 tool 结果，历史里就出现孤儿 `tool_calls`，恢复后发给真实 API 直接 400；丢 user 消息，对话悄悄变义。中间行损坏必须报错；
 2. **半截尾行只容忍不修复**：恢复后直接 append，新 JSON 会接在残行后面拼成一行坏数据，第一条新消息被吞、以后每次 load 都丢它；
 3. **`takeDelimiter` 长行上限**：一条长工具输出就让整个会话读不回来（和 SSE 篇同一个坑）。
 
-新版规则写死：
+这里的规则写死为：
 
 - 只有**最后一行且没有换行结尾**时才容忍解析失败（崩溃残行）；完整但缺换行的最后一行正常接受；
 - `open` 时做修复：半截残行**截断掉**，完整末行**补换行**，之后追加永远从干净的行边界开始；
@@ -50,6 +50,7 @@ const parsed = std.json.parseFromSlice(Message, arena, line, .{
 
 ```zig
 // SessionStore.open 节选：0600 + 排他锁 + 尾行修复
+// （完整版含 Windows 平台分支与已有文件的 setPermissions 处理，见 examples/src/mini_pi.zig）
 const file = try dir.createFile(io, file_path, .{
     .read = true,
     .truncate = false, // 千万别用默认 truncate，历史当场清零
@@ -74,7 +75,7 @@ if (parsed.truncated_tail) {
 
 # [3. 收官联调：mock 必须校验请求，不能假绿]($heading.id("e2e"))
 
-旧版端到端测试的 mock 服务端不看请求内容、无条件返回 tool_call——所以「请求体不带 tools」这个致命 bug 一直测不出来，绿得毫无意义。新版 mock 做三项校验，缺一不可：
+端到端测试最怕假绿：如果 mock 服务端不看请求内容、无条件返回 `tool_call`，那就算「请求体漏发 `tools`」这种致命 bug 也照样绿灯。所以这里的 mock 服务端做三项硬校验，缺一不可：
 
 1. **`Authorization: Bearer test-key`** 头存在且正确；
 2. **请求体含 `"tools"`、`"write"` 和 `"parameters"`**——工具定义真的发出去了；
@@ -91,4 +92,4 @@ if (parsed.truncated_tail) {
 3. **上下文窗口裁剪**：保留 `system` + 最近 N 轮，或用 JSONL 记一条 compaction 摘要；
 4. **arena 按轮重置**：长会话里 arena 只涨不放，CLI 层应按轮次换 arena 或给消息做所有权管理。
 
-至此，从 `syntax` → `stdlib` → `advanced` → `minigrep` / `tcp-echo` / HTTP 服务器 → Mini-Pi 的实战闭环收官。这一轮返工的教训比代码本身值钱：**叙事不许跑在实现前面**——「沙箱」「抗崩溃」「已实测」每个词都要有测试或代码撑着，撑不住就改词或补代码。
+至此，从 `syntax` → `stdlib` → `advanced` → `minigrep` / `tcp-echo` / HTTP 服务器 → Mini-Pi 的实战闭环收官。比代码本身更值钱的一条原则是：**文档和宣称不许跑在实现前面**——「沙箱」「抗崩溃」「已实测」每个词都要有测试或代码撑着，撑不住就改词或补代码。

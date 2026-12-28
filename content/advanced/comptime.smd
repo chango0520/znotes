@@ -113,6 +113,7 @@ pub fn dumpStruct(value: anytype, writer: *Io.Writer) !void {
 
     const s = info.@"struct";
     try writer.writeAll("{ ");
+    // 字段名和字段类型都要求编译期已知，因此必须用 inline for 展开
     inline for (s.field_names, 0..) |name, i| {
         if (i > 0) try writer.writeAll(", ");
         try writer.print("{s}=", .{name});

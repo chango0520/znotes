@@ -38,9 +38,9 @@ data: [DONE]
 
 # [3. SSE 解析：先修长行，再谈健壮性]($heading.id("sse"))
 
-旧版解析器用 `reader.takeDelimiter('\n')` 逐行读，有个系统性盲区：**行长受 reader 内部 buffer 上限约束**，超了返回 `error.StreamTooLong` 整条流挂掉。而单测用 `Io.Reader.fixed(全文)`，buffer 就是全文，永远测不出来。真实场景里模型写一个 >4KB 的文件，`arguments` 单行 JSON 必然超限——核心用例直接挂。
+如果直接用 `reader.takeDelimiter('\n')` 逐行读，有个系统性盲区：**行长受 reader 内部 buffer 上限约束**，超了返回 `error.StreamTooLong` 整条流挂掉。而单测用 `Io.Reader.fixed(全文)`，buffer 就是全文，永远测不出来。真实场景里模型写一个 >4KB 的文件，`arguments` 单行 JSON 必然超限——核心用例直接挂。
 
-修法是可扩容按行读取：`streamDelimiterLimit` 把一行流式写进 `Io.Writer.Allocating`，行长只受显式上限约束，不受 buffer 大小约束。SSE 与下一篇的 JSONL 共用这个 `readLineAlloc`：
+解法是可扩容按行读取：`streamDelimiterLimit` 把一行流式写进 `Io.Writer.Allocating`，行长只受显式上限约束，不受 buffer 大小约束。SSE 与下一篇的 JSONL 共用这个 `readLineAlloc`：
 
 ```zig
 pub fn readLineAlloc(arena: std.mem.Allocator, reader: *Io.Reader, max_bytes: usize) !?[]u8 {
@@ -70,18 +70,18 @@ pub fn readLineAlloc(arena: std.mem.Allocator, reader: *Io.Reader, max_bytes: us
 
 - **多行 `data:`**：SSE 规范允许一个事件拆多行、空行才派发，逐行当 JSON 解析会报错；
 - **上限全套**：行长、content 总量、单 call 的 arguments 总量、`tool_calls` 的 `index` 上限——恶意/故障端点给 `index: 1000000000` 不能让我们分配十亿个槽位；
-- **`{"error": ...}` 错误块**：choices 为空但这不是成功，必须报错，旧版会静默吞掉返回空 turn；
+- **`{"error": ...}` 错误块**：choices 为空但这不是成功，必须报错，绝不能静默吞掉返回空 turn；
 - **`finish_reason`**：捕获并带回 core 层，`length`/`content_filter` 时拒绝执行工具调用；
 - **id/name 重发去重**：规范端点只在第一片给 id/name，有些兼容端点每片重发完整值，盲目 append 会拼成 `call_1call_1`/`readread`。启发式合并：新片以已有内容为前缀是重发完整值、替换；已有内容以新片为前缀是重发、忽略；否则当增量片段 append；
 - **半截槽位报错**：index 跳号留下的全空槽位跳过，有 arguments 没 id/name 的半截槽位报 `InvalidToolCall`，不造空 id 调用；
-- CRLF、首行 BOM、注释行都正常处理；每块 JSON 用独立 arena 解析完即释放（挂在 gpa 上，别挂在轮次 arena 上，否则中间块累积不回收）；
-- **usage 尾随块**：请求带 `stream_options: {include_usage: true}` 后，流末尾多一个 `choices: []`、只有 `usage: {prompt_tokens, completion_tokens}` 的块。旧版当垃圾忽略，现在解析进 `AssistantTurn.usage` 喂给上一篇的 meter；普通块里 `usage: null` 要容忍，上游干脆不给 usage 时保持 `null`（meter 显示 `?`，不拿 0 冒充）。个别兼容端点不认 `stream_options` 会 400，真撞上再把它做成可关选项。
+- CRLF、首行 BOM、注释行都正常处理；每块 JSON 用独立 arena 解析完即释放（别挂在轮次 arena 上，否则中间块会累积到整轮结束）；
+- **usage 尾随块**：请求带 `stream_options: {include_usage: true}` 后，流末尾多一个 `choices: []`、只有 `usage: {prompt_tokens, completion_tokens}` 的块。别把它当垃圾忽略，而是解析进 `AssistantTurn.usage` 喂给上一篇的 meter；普通块里 `usage: null` 要容忍，上游干脆不给 usage 时保持 `null`（meter 显示 `?`，不拿 0 冒充）。个别兼容端点不认 `stream_options` 会 400，真撞上再把它做成可关选项。
 
 单测不需要网络，但要测长行就不能只用 `Reader.fixed`——把 SSE 写进临时文件、用 256 字节小 buffer 的 file reader 读，`arguments` 单行 >8KB 必须过。examples 里就是这么测的。
 
 # [4. 请求体必须带 tools（`OpenAiProvider`）]($heading.id("client"))
 
-旧版最大的坑不在解析，在发送：请求体只有 `model`/`stream`/`messages`，**没有 `tools`**。不带工具定义，真实模型根本不知道 `read`/`write`/`edit`/`bash` 存在，永远不会调工具；而下一篇的 mock 服务端不看请求体、无条件返回 tool_call，所以端到端测试绿得毫无意义。
+设计 LLM 客户端时最容易漏的坑不在解析，在发送：如果请求体只有 `model`/`stream`/`messages` 而**漏掉 `tools`**，真实模型根本不知道 `read`/`write`/`edit`/`bash` 存在，永远不会调工具；而测试里的 mock 服务端如果不看请求体、无条件返回 tool_call，端到端测试还会假绿。
 
 修法分三步：core 层 `Tool` 带 `parameters_json`（JSON Schema 原文）、`Provider.complete` 把 `tools` 传进来、请求体构造抽成纯函数 `buildRequestBody` 可直接单测：
 
@@ -154,7 +154,7 @@ pub fn safeWorkspacePath(raw: []const u8) ?[]const u8 {
 
 `write`/`edit` 走原子写（`createFileAtomic` + `replace`），父目录不存在自动创建，已有文件保留原权限位（否则编辑脚本丢可执行位）。两个已知残余风险不藏着：`createFileAtomic` 没有 `resolve_beneath` 选项，写前先用 `resolve_beneath` 打开已有文件校验一次挡符号链接逃逸，但校验与 replace 之间有 TOCTOU 窗口，父目录本身是符号链接也挡不住；`resolve_beneath` 在不支持的平台上会被忽略。
 
-`edit` 的唯一匹配按 1 字节步进数出现次数、算上重叠：`old="aa"`、原文 `"aaa"` 是出现 2 次，必须报 `AmbiguousMatch`（旧版从 `first+len` 后找会误判唯一）。
+`edit` 的唯一匹配按 1 字节步进数出现次数、算上重叠：`old="aa"`、原文 `"aaa"` 是出现 2 次，必须报 `AmbiguousMatch`（如果从 `first+len` 后继续找，会漏掉重叠匹配并误判唯一）。
 
 ## bash：确认 + 超时 + 环境白名单
 

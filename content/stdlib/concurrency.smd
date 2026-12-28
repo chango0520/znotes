@@ -133,6 +133,7 @@ pub const Task = struct {
 };
 
 /// 把「fn (*T) void + *T」适配成 Task，省去手写 @ptrCast。
+/// 调用方须保证 ctx 在 deinit() join 所有工作线程前一直存活。
 pub fn taskFrom(comptime T: type, comptime function: fn (*T) void, ctx: *T) Task {
     const Adapter = struct {
         fn run(ptr: *anyopaque) void {
@@ -194,6 +195,7 @@ pub const ThreadPool = struct {
     /// 关门：拒绝新任务，唤醒所有工人，等它们排空队列后回收。
     /// 只能调一次；没 start 就 deinit 的话，队列里的任务会被静默丢弃。
     pub fn deinit(pool: *ThreadPool) void {
+        // 必须在持锁下设 closed 并广播，防止丢失唤醒
         pool.mutex.lockUncancelable(pool.io);
         pool.closed = true;
         pool.cond.broadcast(pool.io); // 广播：所有睡着的工人都得醒来检查

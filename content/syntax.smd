@@ -90,7 +90,7 @@ pub fn main(init: std.process.Init) !void {
 ```zig
 const a: i32 = 42;             // 不可变；非 void 返回值/变量必须使用或 `_ = x;`
 var b: u8 = 250;               // 可变；不允许遮蔽外层同名变量
-const nothing: void = {};      // 唯一值是 {}
+const nothing: void = {};      // 唯一值是 {}；零位无符号整数用 u0（无 i0）
 const uninit: u8 = undefined;  // 读 = UB（安全模式可能填 0xaa 并在某些检查点 panic，但不保证）
 _ = .{ a, nothing, uninit };
 
@@ -144,6 +144,7 @@ const kind = switch (x) {
     4...9 => "mid",
     else => "big",
 };
+// 带标签 switch 可直接做状态机跳转，省掉外层 while
 sw: switch (state) {
     0 => continue :sw 1,
     1 => {},
@@ -259,6 +260,17 @@ switch (sh) {
     .none => {},
 }
 
+// 编译期已知长度的切片可直接解引用或隐式转数组指针
+const fixed_slice: []const u16 = &.{ 1, 2, 3 };
+const arr_copy: [3]u16 = fixed_slice.*;
+const arr_ptr: *const [3]u16 = fixed_slice;
+_ = .{ arr_copy, arr_ptr };
+
+// 向量（SIMD）
+const Vec4 = @Vector(4, f32);
+const max_diff = @reduce(.Max, @abs(Vec4{ 1, 5, 2, 4 } - Vec4{ 1, 2, 3, 4 }));
+_ = max_diff;
+
 // 内存布局
 const Flags = packed struct(u16) { a: u4, b: u4, c: u8 };
 const packed_u16: u16 = @bitCast(Flags{ .a = 1, .b = 2, .c = 3 });
@@ -267,6 +279,17 @@ const ptr_u64: *align(1) const u64 = @ptrCast(&PointC{ .x = 1, .y = 2 });
 // @ptrCast 只改指针类型、不查布局：对齐要自己保证（上例靠 align(1) 放宽），
 // 字段顺序/填充/字节序假设换个平台就可能不成立；纯位模式转换优先 @bitCast
 ```
+
+| 指针写法 | 含义 | 说明 |
+|---|---|---|
+| `*T` / `*const T` | 单元素指针 | 解引用用 `ptr.*`；`*const T` 不可经该指针修改 |
+| `[*]T` / `[*]const T` | 多元素指针 | 未知长度，支持 `ptr[i]`，不带边界信息 |
+| `[*:0]T` | 带哨兵多元素指针 | 以 `0` 结尾（如 C 字符串），转切片用 `std.mem.span` |
+| `[]T` / `[]const T` | 切片 | 指针 + 长度，日常首选 |
+| `*[N]T` | 定长数组指针 | 可隐式转 `[]T` 或 `[*]T` |
+| `[_]*T` | 指针数组 | 数组里的每个元素都是指针 |
+
+常用显式转换（禁止隐式窄化）：`@as(T, v)` 标注/触发安全强转 · `@intCast(v)` 安全整型转换（越界 panic） · `@truncate(v)` 截断高位 · `@floatFromInt` / `@intFromFloat` 整型与浮点互转 · `@backingInt` / `@fromBackingInt` 枚举/bitpack 与底层整数互转 · `@ptrCast` 改指针类型（对齐变更需 `@alignCast`） · `@bitCast` 按逻辑位模式重解释（不用于 `extern struct`/`union`）。
 
 ---
 
@@ -288,6 +311,7 @@ const buf = try gpa.alloc(u8, 64);         defer gpa.free(buf);
 const dup = try gpa.dupe(u8, "hi");        defer gpa.free(dup);
 const obj = try gpa.create(i32);           defer gpa.destroy(obj);
 const msg = try gpa.print("x={d}", .{42}); defer gpa.free(msg);
+const cstr = try gpa.dupeSentinel(u8, "hi", 0); defer gpa.free(cstr);
 
 // 2) BufferFirstAllocator
 var sbuf: [256]u8 = undefined;
@@ -300,7 +324,8 @@ var list: std.ArrayList(i32) = .empty;
 defer list.deinit(gpa);
 try list.append(gpa, 1);
 try list.appendSlice(gpa, &.{ 2, 3 });
-const last: ?i32 = list.last();
+const last: ?i32 = list.last(); // 只看尾元素不移除；原地改用 lastPtr()，移除用 pop()
+if (list.lastPtr()) |p| p.* += 1;
 _ = list.pop();
 const owned = try list.toOwnedSlice(gpa); defer gpa.free(owned);
 
@@ -455,6 +480,8 @@ fn dump(value: anytype) void {
 const raw_bytes = @embedFile("data.txt");
 const builtin = @import("builtin");
 if (comptime builtin.target.cpu.arch == .aarch64) {}
+const is_debug = builtin.mode == .debug; // 类型 std.lang.Optimize: .debug/.safe/.fast/.small
+_ = is_debug;
 ```
 
 ---

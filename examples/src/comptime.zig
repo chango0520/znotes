@@ -43,7 +43,7 @@ pub fn RingBuf(comptime T: type, comptime cap: usize) type {
     };
 }
 
-/// 自动按字段打印任意结构体（零运行时类型标签）
+/// 演示用：按字段打印扁平结构体（仅 []const u8 加引号且不做转义，不可作序列化格式）
 pub fn dumpStruct(value: anytype, writer: *Io.Writer) !void {
     const T = @TypeOf(value);
     const info = @typeInfo(T);
@@ -51,6 +51,7 @@ pub fn dumpStruct(value: anytype, writer: *Io.Writer) !void {
 
     const s = info.@"struct";
     try writer.writeAll("{ ");
+    // 字段名和字段类型都要求编译期已知，因此必须用 inline for 展开
     inline for (s.field_names, 0..) |name, i| {
         if (i > 0) try writer.writeAll(", ");
         try writer.print("{s}=", .{name});

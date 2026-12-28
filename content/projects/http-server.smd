@@ -108,7 +108,7 @@ pub fn handleConnection(reader: *Io.Reader, writer: *Io.Writer) !void {
     var server = http.Server.init(reader, writer);
     while (true) {
         var req = server.receiveHead() catch |err| switch (err) {
-            error.HttpConnectionClosing => return,
+            error.HttpConnectionClosing => return, // 客户端正常关闭 keep-alive 连接
             else => return err,
         };
 
@@ -153,6 +153,7 @@ const protocol = @import("protocol.zig");
 pub fn serveClient(io: Io, stream: Io.net.Stream) void {
     defer stream.close(io);
 
+    // rbuf 大小决定请求头上限（超出会返回 HttpHeadersOversize）
     var rbuf: [4096]u8 = undefined;
     var wbuf: [4096]u8 = undefined;
     var sr = stream.reader(io, &rbuf);
@@ -264,4 +265,4 @@ zig test src/protocol.zig
 4. **优雅关闭**：监听 Ctrl+C/信号，停止 accept 并等待工作线程退出；
 5. **更多协议能力**：POST/JSON、`std.http.Client` 发请求、HTTPS/HTTP2 等按需要再扩展。
 
-但只要协议层继续保持“只依赖 `*Io.Reader` / `*Io.Writer`”，上面这些升级都不会破坏现有单测。
+但只要协议层继续保持“只依赖 `*Io.Reader` / `*Io.Writer`”，上面这些升级都不会破坏现有单测。这些生产化细节在下一篇 [生产化 HTTP 服务器](/projects/http-server-prod/) 里全部落地并配有真实端口端到端测试。

@@ -151,9 +151,7 @@ pub const Tool = struct {
 
 pub const Provider = struct {
     ctx: *anyopaque,
-    /// tools 必须传给 provider：真实请求要把工具定义发给模型。
-    /// 旧版 complete(messages) 不带 tools，是整个系列最大的设计缺口——
-    /// 请求体里没有工具定义，真实模型永远不会调工具，mock 还测不出来。
+    /// tools 必须传给 provider：真实请求要把工具定义发给模型，否则模型不知道有工具可调。
     complete_fn: *const fn (ctx: *anyopaque, arena: std.mem.Allocator, messages: []const Message, tools: []const Tool) anyerror!AssistantTurn,
 
     pub fn complete(self: Provider, arena: std.mem.Allocator, messages: []const Message, tools: []const Tool) !AssistantTurn {
@@ -175,7 +173,7 @@ pub const Event = union(enum) {
 
 # [5. 有界 Agent Loop]($heading.id("loop"))
 
-整个 Agent 循环的核心其实不大，但边界必须想全，旧版只想了第一条：
+整个 Agent 循环的核心其实不大，但边界必须一次想全：
 
 1. **轮数上限 `max_steps`**：防止模型陷入死循环烧光 token；
 2. **单轮 `tool_call` 数量上限**：`max_steps` 只限轮数，模型一轮返回一万个调用照样能把费用和副作用打爆；
@@ -225,6 +223,7 @@ pub fn runAgentLoop(
     event_ctx: ?*anyopaque,
     on_event: ?*const fn (ctx: ?*anyopaque, ev: Event) void,
 ) !LoopResult {
+    // 节选：略去 on_event 广播与 meter 记账，完整实现见 examples/src/mini_pi.zig
     var last_text: []const u8 = "";
     for (0..cfg.max_steps) |step| {
         const turn = try provider.complete(arena, messages.items, tools);

@@ -117,8 +117,8 @@ pub const Meter = struct {
 };
 
 /// System prompt 两种模式（对照实验用，见文章）：
-/// full 是正常版，把工具纪律和安全边界说清；minimal 学 Freehand
-/// 只留约 200 词运行时说明，决策全甩给模型。同一任务两遍跑、
+/// full 是正常版，把工具纪律和安全边界说清；minimal 参考 Freehand（约 200 词）
+/// 的极简思路进一步压短，只留运行时说明（约 50 词），决策全甩给模型。同一任务两遍跑、
 /// 用 meter 对比 token，就是这个开关存在的全部理由。
 /// 警告：极简 prompt 在弱模型/中转站降智时更容易崩（工具调用
 /// 错误率飙升），它省的是 token，赌的是模型档位；工具集和
@@ -177,8 +177,7 @@ pub const Tool = struct {
 
 pub const Provider = struct {
     ctx: *anyopaque,
-    /// tools 必须传给 provider：真实请求要把工具定义发给模型，
-    /// 这是旧版接口最大的缺口（complete(messages) 不带 tools）。
+    /// tools 必须传给 provider：真实请求要把工具定义发给模型，否则模型不知道有工具可调。
     complete_fn: *const fn (ctx: *anyopaque, arena: std.mem.Allocator, messages: []const Message, tools: []const Tool) anyerror!AssistantTurn,
 
     pub fn complete(self: Provider, arena: std.mem.Allocator, messages: []const Message, tools: []const Tool) !AssistantTurn {
@@ -389,8 +388,7 @@ const SseChunk = struct {
         } = .{},
         finish_reason: ?[]const u8 = null,
     } = &.{},
-    /// 上游错误块 {"error": {...}}：choices 为空但这不是成功，
-    /// 旧版会静默吞掉返回空 turn，必须报错。
+    /// 上游错误块 {"error": {...}}：choices 为空但这不是成功，必须报错。
     @"error": ?std.json.Value = null,
     /// 尾随 usage 块（请求带 stream_options.include_usage 才有）：
     /// choices 为空、只有 usage。普通块里 usage 为 null 或缺失。
@@ -426,8 +424,8 @@ const SseParser = struct {
 
     fn handlePayload(self: *SseParser, payload: []const u8) !void {
         // 每块 JSON 用独立 arena 解析，解析完即释放，避免长流累积。
-        // 注意 chunk_arena 挂在 gpa 上而不是 self.arena 上：
-        // 挂在 arena 上 deinit 基本不回收，中间块会累积到整轮结束。
+        // 用独立 page_allocator arena（不挂在 self.arena 上）：
+        // 挂在外层 arena 上 deinit 不会归还内存，中间块会累积到整轮结束。
         var chunk_arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
         defer chunk_arena.deinit();
 
@@ -537,9 +535,8 @@ pub fn parseSseStream(
             if (data_buf.items.len + piece.len > limits.max_line_bytes)
                 return error.LineTooLong;
             try data_buf.appendSlice(arena, piece);
-            // 没有空行分隔的端点（每行一个事件）也要能工作：
-            // [DONE] 立即结束；完整 JSON 在下一行到来前先不派发，
-            // 靠空行或 EOF 派发，避免把多行 data 拆碎。
+            // [DONE] 立即结束；其余 data 先缓冲，靠空行或 EOF 统一派发，
+            // 避免把 SSE 规范允许的多行 data 拆碎。
             if (std.mem.eql(u8, std.mem.trim(u8, data_buf.items, " \t"), "[DONE]"))
                 return parser.finish();
         }
@@ -567,6 +564,7 @@ pub fn buildRequestBody(
     tools: []const Tool,
 ) ![]u8 {
     for (tools) |t| {
+        // 仅校验 schema 为 JSON 对象，结果分配在调用方 arena 上故不单独 deinit
         const schema = std.json.parseFromSlice(std.json.Value, arena, t.parameters_json, .{}) catch
             return error.InvalidToolSchema;
         if (schema.value != .object) return error.InvalidToolSchema;
@@ -672,7 +670,7 @@ pub const OpenAiProvider = struct {
     model: []const u8,
     limits: SseLimits = .{},
     /// 最近一次非 200 响应的状态与响应体（截断保存，供调用方排查
-    /// 401/429/500；旧版把它们全压成同一个无信息错误）。
+    /// 401/429/500，不要全压成同一个无信息错误）。
     last_status: ?std.http.Status = null,
     last_error_body: []const u8 = "",
 
@@ -843,7 +841,7 @@ pub const WorkspaceTools = struct {
 
         // 数出现次数时按 1 字节步进，算上重叠出现：
         // old="aa"、原文 "aaa" 是出现 2 次（位置 0 和 1），
-        // 旧版从 first+len 后找会误判唯一然后乱改。
+        // 如果从 first+len 后找会漏掉重叠匹配、误判唯一。
         var count: usize = 0;
         var first: usize = 0;
         var i: usize = 0;
@@ -1676,7 +1674,7 @@ test "e2e: mock SSE server validates auth and tools, write + session replay" {
                     return;
                 };
                 // 请求体必须带 tools 定义和 write 的 schema——
-                // 旧版 mock 不看请求体，所以「不带 tools」一直假绿。
+                // mock 必须校验请求体，防止「漏发 tools」时测试假绿。
                 const body = br.allocRemaining(std.heap.page_allocator, .limited(65536)) catch {
                     ctx.failed = true;
                     return;

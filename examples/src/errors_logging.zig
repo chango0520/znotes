@@ -120,6 +120,7 @@ fn run(io: Io) !void {
 fn reportFatal(io: Io, err: anyerror) void {
     var buf: [256]u8 = undefined;
     var ew = Io.File.stderr().writerStreaming(io, &buf);
+    // 已处于兜底致命错误输出路径，写入 stderr 失败无处可报
     ew.interface.print("fatal: {t}\n", .{err}) catch {};
     ew.interface.flush() catch {};
 }

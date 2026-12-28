@@ -42,7 +42,7 @@ test "std.mem split and trim" {
     const raw = "  alpha, beta,,gamma \n";
     const trimmed = std.mem.trim(u8, raw, " \t\r\n");
 
-    // splitScalar 保留空段；tokenizeAny 跳过连续分隔符
+    // splitScalar 保留空段；tokenizeAny 把 ", " 里的每个字符都当分隔符并跳过连续分隔符
     var it = std.mem.tokenizeAny(u8, trimmed, ", ");
     var count: usize = 0;
     while (it.next()) |tok| : (count += 1) {

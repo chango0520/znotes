@@ -23,7 +23,7 @@ pub fn stdoutDemo(io: Io) !void {
     var fw = Io.File.stdout().writerStreaming(io, &out_buf);
     const out = &fw.interface;
     try out.print("formatted: {d} + {d} = {d}\n", .{ 1, 2, 3 });
-    try out.flush(); // 必须 flush！否则数据还留在用户态缓冲里（flush 只是交给 OS，不等于落盘，见踩坑 1）
+    try out.flush(); // 必须 flush！否则数据还留在用户态缓冲里（flush 只是交给 OS，不等于落盘）
 }
 
 test "memory writer fixed and allocating" {
@@ -73,9 +73,10 @@ test "file write, read whole and read lines" {
     const reader = &fr.interface;
 
     var line_count: usize = 0;
-    while (try reader.takeDelimiter('\n')) |line| {
-        // line 是指向 rbuf 的临时切片，只在下一次读之前有效，跨轮使用需要自己 dupe
+    while (try reader.takeDelimiter('\n')) |raw| {
+        // raw 是指向 rbuf 的临时切片，只在下一次读之前有效，跨轮使用需要自己 dupe
         // CRLF 文件的行尾还会残留 '\r'（takeDelimiter 只去掉 '\n'），需要时 trimEnd
+        const line = std.mem.trimEnd(u8, raw, "\r");
         line_count += 1;
         if (line_count == 1) try std.testing.expectEqualStrings("line1", line);
         if (line_count == 3) try std.testing.expectEqualStrings("line3", line);
@@ -97,9 +98,12 @@ test "directory iteration" {
     var count: usize = 0;
     while (try it.next(io)) |entry| {
         // entry.name 指向迭代器内部缓冲，下一轮 next() 后失效，要保存必须 dupe
-        // entry.kind 是枚举（格式化用 {t}），但某些文件系统上可能是 .unknown，
-        // 不能无条件依赖它判断文件/目录，关键判断用 statFile 复核
-        try std.testing.expectEqual(Io.File.Kind.file, entry.kind);
+        // entry.kind 在某些文件系统上可能是 .unknown，关键判断用 statFile 复核
+        const kind = if (entry.kind == .unknown)
+            (try dir.statFile(io, entry.name, .{})).kind
+        else
+            entry.kind;
+        try std.testing.expectEqual(Io.File.Kind.file, kind);
         count += 1;
     }
     try std.testing.expectEqual(@as(usize, 2), count);

@@ -79,6 +79,7 @@ pub fn loadFromFile(
         error.StreamTooLong => return error.ConfigTooLarge,
         else => return err,
     };
+    // cfg.static_root 借用 arena 内的 JSON 字符串，因此不调用 parsed.deinit()
     const parsed = try std.json.parseFromSlice(PartialConfig, arena, raw, .{});
     var cfg = defaults;
     if (parsed.value.port) |v| cfg.port = v;
@@ -140,6 +141,7 @@ pub fn safeRelativePath(arena: std.mem.Allocator, target: []const u8) !?[]const 
     if (std.mem.findScalar(u8, rel_full, 0) != null) return null;
     if (std.mem.findScalar(u8, rel_full, '\\') != null) return null;
 
+    // clean[0] == '/' 且百分比解码只缩短或等长，rel_full 必非空
     const is_dir = rel_full[rel_full.len - 1] == '/';
     const rel = std.mem.trim(u8, rel_full, "/");
     if (rel.len == 0) return "index.html";
@@ -319,6 +321,7 @@ pub const HttpServer = struct {
     listener: Io.net.Server,
     queue: BoundedQueue(Io.net.Stream),
     workers: []std.Thread = &.{},
+    workers_spawned: usize = 0, // 单独记录已启动线程数，防部分 spawn 失败时 join 未初始化槽位或 free 错长度
     accept_thread: ?std.Thread = null,
     watchdog_thread: ?std.Thread = null,
     stopping: std.atomic.Value(bool) = .init(false),
@@ -354,14 +357,10 @@ pub const HttpServer = struct {
 
     pub fn start(self: *HttpServer) !void {
         self.workers = try self.gpa.alloc(std.Thread, self.cfg.workers);
-        var spawned: usize = 0;
-        errdefer {
-            self.shutdown();
-            self.workers = self.workers[0..spawned];
-        }
+        errdefer self.shutdown();
         for (self.workers) |*t| {
             t.* = try std.Thread.spawn(.{}, workerMain, .{self});
-            spawned += 1;
+            self.workers_spawned += 1;
         }
         self.watchdog_thread = try std.Thread.spawn(.{}, watchdogMain, .{self});
         self.accept_thread = try std.Thread.spawn(.{}, acceptMain, .{self});
@@ -375,13 +374,15 @@ pub const HttpServer = struct {
     /// 4. join 全部线程,watchdog 最后退出。
     pub fn shutdown(self: *HttpServer) void {
         if (self.stopping.swap(true, .acq_rel)) return;
+        // 监听 socket 包装成 Stream 调 shutdown，以打断阻塞中的 accept
         const listener_stream: Io.net.Stream = .{ .socket = self.listener.socket };
         listener_stream.shutdown(self.io, .both) catch {};
         self.queue.close();
         self.shutdownActive();
         if (self.accept_thread) |t| t.join();
         self.accept_thread = null;
-        for (self.workers) |t| t.join();
+        for (self.workers[0..self.workers_spawned]) |t| t.join();
+        self.workers_spawned = 0;
         // worker 都退了,排队中没被取走的连接在这里关闭。
         self.queue.drain(self.io, struct {
             fn close(io: Io, s: Io.net.Stream) void {
@@ -406,6 +407,7 @@ pub const HttpServer = struct {
         defer self.active_mutex.unlock(self.io);
         const id = self.next_id;
         self.next_id += 1;
+        // 极端 OOM 时退化为无 watchdog 登记，不中断主路径（生产版可预分配容量或返回错误）
         self.active.append(self.gpa, .{ .id = id, .stream = stream, .deadline_ms = deadline_ms }) catch {};
         return id;
     }
@@ -414,7 +416,10 @@ pub const HttpServer = struct {
         self.active_mutex.lockUncancelable(self.io);
         defer self.active_mutex.unlock(self.io);
         for (self.active.items) |*a| {
-            if (a.id == id) a.deadline_ms = deadline_ms;
+            if (a.id == id) {
+                a.deadline_ms = deadline_ms;
+                return;
+            }
         }
     }
 
@@ -446,6 +451,7 @@ pub const HttpServer = struct {
             const now = nowMs(self.io);
             self.active_mutex.lockUncancelable(self.io);
             for (self.active.items) |a| {
+                // 在连接被 unregister 前重复 shutdown 是幂等的
                 if (now >= a.deadline_ms) a.stream.shutdown(self.io, .both) catch {};
             }
             self.active_mutex.unlock(self.io);
@@ -509,6 +515,7 @@ pub const HttpServer = struct {
             }
             sr.interface.toss(chunk.len);
         }
+        // 给写 503 单独留 1s 预算，与前面的 500ms 排空预算分开
         self.setDeadline(id, nowMs(self.io) + 1000);
         var wbuf: [256]u8 = undefined;
         var sw = stream.writer(self.io, &wbuf);
@@ -672,6 +679,7 @@ fn connect(io: Io, port: u16) !Io.net.Stream {
 /// 读到 EOF 为止;守卫线程在 deadline 后 shutdown 客户端 socket,
 /// 服务端有 bug 时测试失败而不是挂死。
 fn readAllDeadline(gpa: std.mem.Allocator, io: Io, stream: Io.net.Stream, timeout_ms: u64) ![]u8 {
+    // done 为原子标志供守卫线程观察；超时后守卫会 shutdown socket，故忽略 streamRemaining 错误
     var done = std.atomic.Value(bool).init(false);
     const guard = try std.Thread.spawn(.{}, struct {
         fn run(io_: Io, s: Io.net.Stream, ms: u64, done_: *std.atomic.Value(bool)) void {

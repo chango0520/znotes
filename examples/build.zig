@@ -17,6 +17,9 @@ const example_files = [_][]const u8{
     "src/http_server.zig",
     "src/http_server_prod.zig",
     "src/mini_pi.zig",
+    "src/binary_layout.zig",
+    "src/io_concurrency.zig",
+    "src/zine_patterns.zig",
 };
 
 pub fn build(b: *std.Build) void {

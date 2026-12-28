@@ -185,7 +185,8 @@ pub fn main(init: std.process.Init) void {
     run(io) catch |err| {
         var buf: [256]u8 = undefined;
         var ew = Io.File.stderr().writerStreaming(io, &buf);
-        ew.interface.print("fatal: {t}\n", .{err}) catch {};
+        // 已处于兜底致命错误输出路径，写入 stderr 失败无处可报
+    ew.interface.print("fatal: {t}\n", .{err}) catch {};
         ew.interface.flush() catch {};
         std.process.exit(1);
     };

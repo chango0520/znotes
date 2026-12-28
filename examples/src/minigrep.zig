@@ -20,8 +20,7 @@ pub const ParseError = error{MissingArgs};
 
 /// 纯函数:不碰全局环境,随便传切片就能单测
 pub fn parseArgs(args: []const []const u8) ParseError!Config {
-    // 【示例修复】文章原代码直接 args[1..],args 为空切片时会 panic。
-    // parseArgs 是对外暴露的纯函数,应自带防护。
+    // 暴露为纯函数时自带空切片防护，避免 args[1..] panic
     if (args.len == 0) return error.MissingArgs;
 
     var ignore_case = false;
@@ -35,7 +34,7 @@ pub fn parseArgs(args: []const []const u8) ParseError!Config {
         } else if (n < 2) {
             pos[n] = arg;
             n += 1;
-        }
+        } // 多余的位置参数按极简实现约定忽略
     }
     if (n < 2) return error.MissingArgs;
     return .{ .query = pos[0], .path = pos[1], .ignore_case = ignore_case };
@@ -57,6 +56,7 @@ pub fn lineMatches(line: []const u8, query: []const u8, ignore_case: bool) bool 
 pub fn runSearch(reader: *Io.Reader, writer: *Io.Writer, query: []const u8, ignore_case: bool) !usize {
     var line_no: usize = 0;
     var hits: usize = 0;
+    // 单行长度受 reader buffer 限制（超出返回 StreamTooLong）；CRLF 行尾会保留 '\r'
     while (try reader.takeDelimiter('\n')) |line| {
         line_no += 1;
         if (lineMatches(line, query, ignore_case)) {

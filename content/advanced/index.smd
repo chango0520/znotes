@@ -1,6 +1,6 @@
 ---
 .title = "工程化与进阶",
-.description = "跳出单个标准库模块：搞定 build.zig 多模块/依赖/C 互操作，以及 comptime 编译期编程模式。",
+.description = "跳出单个标准库模块：搞定 build.zig 多模块/依赖/C 互操作、comptime 编译期编程、二进制协议与内存布局，以及 std.Io 结构化并发。",
 .date = .date("2026-12-24T19:20:00"),
 .layout = "section.shtml",
 ---

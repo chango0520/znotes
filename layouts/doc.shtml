@@ -57,7 +57,12 @@
                 </nav>
             </ctx>
             <div class="last-updated">
-                Last updated: <span :text="$page.date.format('2006/1/2 15:04')"></span>
+                <ctx :if="$page.custom.has('updated')">
+                    Last updated: <span :text="$page.custom.get('updated')"></span>
+                </ctx>
+                <ctx :if="$page.custom.has('updated').not()">
+                    Last updated: <span :text="$page.date.format('2006/1/2 15:04')"></span>
+                </ctx>
             </div>
         </footer>
     </article>

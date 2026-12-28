@@ -27,13 +27,16 @@ zig test src/containers.zig    # 单个示例
 | `src/concurrency.zig` | `content/stdlib/concurrency.smd` | ✅ |
 | `src/data_structures.zig` | `content/stdlib/data-structures.smd` | ✅ |
 | `src/comptime.zig` | `content/advanced/comptime.smd` | ✅ |
+| `src/binary_layout.zig` | `content/advanced/binary-layout.smd` | ✅ |
+| `src/io_concurrency.zig` | `content/advanced/std-io-concurrency.smd` | ✅ |
+| `build_zig_demo/` | `content/advanced/build-zig.smd` | ✅（`zig build check test run`） |
 | `src/minigrep.zig` | `content/projects/minigrep.smd` | ✅ |
 | `src/tcp_echo.zig` | `content/projects/tcp-echo.smd` | ✅（原文缺 main，补了胶水并标注） |
 | `src/http_server.zig` | `content/projects/http-server.smd` | ✅ |
-| — | `content/syntax.smd` | ⏳ 速查片段为主，待整理 |
-| — | `content/advanced/build-zig.smd` | ⏳ 待建示例工程 |
 | `src/http_server_prod.zig` | `content/projects/http-server-prod.smd` | ✅ |
 | `src/mini_pi.zig` | `content/projects/mini-pi-*.smd`（三篇） | ✅ |
+| `src/zine_patterns.zig` | `content/reading/zine.smd` | ✅ |
+| — | `content/syntax.smd` | ⏳ 速查片段为主，待整理 |
 
 ## 约定
 
