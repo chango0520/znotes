@@ -40,7 +40,7 @@ zig test src/containers.zig    # 单个示例
 | `src/http_server_prod.zig` | `content/projects/http-server-prod.smd` | ✅ |
 | `src/mini_pi.zig` | `content/projects/mini-pi-*.smd`（三篇） | ✅ |
 | `src/zine_patterns.zig` | `content/reading/zine.smd` | ✅ |
-| — | `content/syntax.smd` | ⏳ 速查片段为主，待整理 |
+| `src/syntax.zig` | `content/syntax.smd` | ✅（收录可独立验证的速查片段） |
 
 ## 约定
 

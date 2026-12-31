@@ -5,7 +5,7 @@
 .layout = "doc.shtml",
 ---
 
-> 本篇是速查片段集，部分示例省略了外围声明。完整可运行代码见仓库 `examples/src/`。
+> 本篇是速查片段集，部分示例省略了外围声明。完整可运行代码见仓库 `examples/src/`，其中 `examples/src/syntax.zig` 收录了本篇可独立验证的片段。
 
 # [1. CLI 与最小 `build.zig`]($heading.id("s1"))
 
@@ -122,6 +122,62 @@ _ = .{ sat, ov, safe, i, tr, bits, ceil_v };
 | `comptime_int` / `comptime_float` | 编译期任意精度数 | 字面量默认类型，赋给具体类型时才做范围检查 |
 | `type` | 类型本身的一等值 | 泛型参数 `fn Vec(comptime T: type) type` |
 
+字面量写法（字符就是整数，浮点十六进制用 `p` 不用 `e`）：
+
+```zig
+const dec: u8 = 65;
+const hex: u8 = 0x41;
+const oct: u8 = 0o101;
+const bin: u8 = 0b100_0001;      // 下划线只为可读，不改变值
+const ch: u8 = 'A';              // 字符字面量就是整数 65
+const cp: u21 = '\u{0041}';      // Unicode 码点，类型 u21
+const big: u32 = 14_689_520;
+const sci: f32 = 1.2e+3;         // 科学计数法
+const hexf: f16 = 0x2A.F7p+3;    // 十六进制浮点，指数用 p
+// 浮点类型：f16 / f32 / f64 / f80 / f128；超范围变 inf / -inf
+const inf_v = std.math.inf(f64);
+const nan_v = std.math.nan(f64);
+_ = .{ dec, hex, oct, bin, ch, cp, big, sci, hexf, inf_v, nan_v };
+```
+
+「无值」的五种表达，别混用：
+
+| 写法 | 含义 | 用在哪 |
+| --- | --- | --- |
+| `undefined` | 还没给值 | 占位待赋值；读它 = UB |
+| `null` | 明确的「没有值」 | `?T` optional |
+| `error.X` | 出错所以没值 | `E!T` error union |
+| `void`（唯一值 `{}`） | 永远不会有值 | 无返回值的函数；零比特类型 |
+| `noreturn` | 永远不返回 | `unreachable`、`@panic`、`std.process.exit` |
+
+位运算与标志位（移位量类型是 `Log2Int(T)`，如 `u8` 的移位量是 `u3`；移位溢出在安全模式 panic）：
+
+```zig
+var flags: u8 = 0;
+flags |= 1 << 3;                    // 置位 set
+flags &= ~@as(u8, 1 << 3);         // 清位 clear（~ 是按位取反）
+flags ^= 1 << 3;                    // 翻转 toggle
+const on = flags & (1 << 3) != 0;   // 测试 test
+// 运算符：& | ^ ~ << >>，复合赋值 &= |= ^= <<= >>=
+// 相关内建：@clz @ctz @popCount @bitReverse @byteSwap @shlExact @shrExact
+_ = on;
+```
+
+整数除法家族（负数时符号规则不同，别只记 `@divCeil`）：
+
+```zig
+_ = @divTrunc(-7, 2); // -3，向零截断
+_ = @divFloor(-7, 2); // -4，向负无穷
+_ = @divCeil(-7, 2);  // -3，向正无穷
+_ = @rem(-7, 2);      // -1，余数符号随被除数（配 @divTrunc）
+_ = @mod(-7, 2);      //  1，余数符号随除数（配 @divFloor）
+```
+
+隐式转换（coercion）只许**无损、变严**，窄化必须显式写 `@intCast` 等。高频规则：
+`*u8` → `*const u8`（变严）、数值拓宽（`u8`→`u16`、`f16`→`f32`）、
+数组指针 → 切片/多元素指针、`*T` → `*[1]T`、载荷或 `null` → `?T`、
+载荷或 error → `E!T`、`undefined` → 任意类型、comptime 数 → 兼容的具体类型。
+
 ---
 
 # [4. 控制流、`switch` 与 `defer`]($heading.id("s4"))
@@ -179,6 +235,27 @@ fn work(gpa: std.mem.Allocator, fail: bool) !void {
     if (fail) return error.Boom;
 }
 work(gpa, true) catch |err| std.debug.print("{t}\n", .{err});
+```
+
+循环也是表达式：`break` 带值就是循环的值，正常跑完没 `break` 才走 `else`。
+不写 `else` 时隐含 `else void`，把循环当值用会直接编译报错。
+
+```zig
+const found = for ([_]u8{ 1, 2, 3 }) |v| {
+    if (v == 2) break v;
+} else 0; // found == 2；找不到时是 0
+const x = while (false) break 1 else 9; // x == 9
+
+// 标签 continue：跳到外层循环的下一轮（while 的继续表达式照常执行）
+outer2: for (0..3) |_| {
+    for (0..3) |j| if (j == 1) continue :outer2;
+}
+
+// for 多对象并行迭代（长度须一致）；无界 range 只能和有界对象配对，常作起始下标
+const arr_a = [_]u8{ 1, 2, 3 };
+const arr_b = [_]u8{ 10, 20, 30 };
+for (arr_a, arr_b, 500..) |va, vb, idx| _ = .{ va, vb, idx };
+_ = .{ found, x };
 ```
 
 ---
@@ -239,6 +316,18 @@ const b = opt.?;                       // 确认非 null 后再解包，否则 p
 std.debug.print("{?d}\n", .{opt});
 ```
 
+错误集可以合并，函数也可以推断错误集（库代码优先显式写全，推断集会随实现漂移）：
+
+```zig
+const IoErr = error{ NotFound, Denied };
+const NetErr = error{Timeout};
+const AllErr = IoErr || NetErr; // 合并：三者都在 AllErr 里
+fn inferred() !void {           // !T = 推断错误集，return 什么 error 就含什么
+    return error.Timeout;
+}
+_ = inferred() catch {};
+```
+
 ---
 
 # [7. 复合类型：数组、切片、`struct`、`enum` 与 `union`]($heading.id("s7"))
@@ -297,6 +386,35 @@ const max_diff = @reduce(.Max, @abs(Vec4{ 1, 5, 2, 4 } - Vec4{ 1, 2, 3, 4 }));
 _ = max_diff;
 ```
 
+哨兵类型全家：哨兵值不计入 `len`，但保证 `s[s.len]` 就是哨兵。转成普通切片会丢掉哨兵信息，
+想恢复要 `@ptrCast` 回哨兵类型（前提是你确信哨兵还在原地）。
+
+```zig
+const sarr: [2:0]u8 = .{ 'h', 'i' };   // 哨兵数组
+const sslc: [:0]const u8 = "hi";       // 哨兵切片，sslc[2] == 0
+const sptr: [*:0]const u8 = sslc.ptr;  // 哨兵多元素指针（C 字符串）
+_ = .{ sarr, sptr };
+```
+
+引号标识符 `@"..."`：关键字、带空格或以数字开头的名字都能当标识符，
+读 `@typeInfo` 结果（如 `.@"struct"`）、JSON 字段名撞关键字时必备。
+
+```zig
+const Weird = struct { @"error": u8 = 1, @"55_cows": u8 = 55 };
+const weird: Weird = .{};
+_ = .{ weird.@"error", weird.@"55_cows" };
+```
+
+匿名结构体 / 元组 / 匿名列表的区别在**结果位置推断**——有没有目标类型，结果完全不同：
+
+```zig
+const anon = .{ .x = 1, .y = 2 };     // 匿名结构体字面量
+const tuple = .{ false, @as(u32, 15) }; // 元组，字段名是 "0" "1"，用 tuple[1] 取
+const list: [3]u32 = .{ 10, 20, 30 }; // 有数组目标类型：匿名列表
+const not_arr = .{ 10, 20, 30 };      // 无目标类型：是元组，不是数组！
+_ = .{ anon, tuple, list, not_arr };
+```
+
 ---
 
 # [8. 内存布局：`packed struct`、`extern struct` 与 `opaque`]($heading.id("layout"))
@@ -339,6 +457,16 @@ _ = .{ flags_back, sz, al, off_y, cache_line, ptr_u64 };
 
 > 别直接把未校验的网络字节强转成结构体指针——对齐和字节序都会翻车，纯字节解析优先用 `std.mem.readInt` / `writeInt`（详见 [二进制协议与内存布局](/advanced/binary-layout/)）。
 
+`packed union` 是 `packed struct` 的另一半：各字段位宽必须相等、没有 tag、按位模式比较，
+任意字段都可读，适合类型安全的位重解释。`@bitSizeOf(T)` 查位宽（`@sizeOf` 是字节数）。
+
+```zig
+const PackedU = packed union { a: u8, b: i8 };
+var pu: PackedU = .{ .a = 0xff };
+_ = pu.b; // -1：同一批位，换个类型看
+_ = @bitSizeOf(PackedU); // 8
+```
+
 ---
 
 # [9. 指针、修饰符与 `*anyopaque` 类型擦除]($heading.id("pointers"))
@@ -354,6 +482,9 @@ _ = .{ flags_back, sz, al, off_y, cache_line, ptr_u64 };
 | `*[N]T` | 定长数组指针 | 可隐式转 `[]T` 或 `[*]T` |
 | `*anyopaque` / `?*anyopaque` | 类型擦除指针 | 等价 C 的 `void *`；不能直接解引用，配合函数指针做接口/回调 |
 | `align(N)` / `allowzero` / `volatile` | 指针修饰符 | 分别表示对齐要求、允许地址 0、禁止编译器优化读写（MMIO） |
+
+指针的 `const` 有两层，别混：`const p: *u8` 是指针本身不能改指向（但能改 `p.*`）；
+`p: *const u8` 是指向的值不能改（但 `p` 能改指向别处）。函数参数同理，参数本身永远不可变。
 
 ## [`*anyopaque` 与接口（vtable）模式]($heading.id("anyopaque"))
 
@@ -466,6 +597,8 @@ _ = std.mem.eql(u8, t, "zig");
 _ = std.mem.find(u8, t, "ig");                     // ?usize
 var tok = std.mem.tokenizeScalar(u8, "a  b", ' '); // 跳过空段；保留空段用 splitScalar
 while (tok.next()) |p| _ = p;
+var tok_any = std.mem.tokenizeAny(u8, "a,b;c", ",;"); // 分隔符集合，任一字符都切
+while (tok_any.next()) |p| _ = p;
 const j = try std.mem.join(gpa, "-", &.{ "a", "b" }); defer gpa.free(j);
 
 // 解析与格式化到固定缓冲
@@ -484,6 +617,23 @@ std.debug.print("{f}\n", .{Vec2{ .x = 1, .y = 2 }});
 ```
 
 常用说明符：`{}` 默认（**禁用于 slice/array**）| `{d}` 十进制 | `{s}` 字符串 | `{t}` enum/error/union 标签 | `{x}`/`{o}`/`{b}` 进制 | `{c}`/`{u}` 字符/码点 | `{?}` optional | `{!}` error union | `{*}` 指针 | `{any}` 任意 | `{f}` 自定义 | `{q}`/`{qf}` 转义引号 | `{B}`/`{Bi}` 字节大小。
+
+多行字符串用 `\\` 开头逐行写，**无转义处理**，引号和反斜杠直接写，适合贴模板/JSON/SQL：
+
+```zig
+const tmpl =
+    \\第一行 "引号" 直接写
+    \\第二行
+;
+_ = tmpl;
+```
+
+格式化对齐语法是 `{[spec]:[fill][align][width].[precision]}`，align 为 `<` 左 / `>` 右 / `^` 居中：
+
+```zig
+std.debug.print("{d:>3}|{s:*^7}|{x:0>4}\n", .{ 7, "hi", 0x1a });
+// 输出：  7|**hi***|001a
+```
 
 ---
 
@@ -599,6 +749,23 @@ threadlocal var tls_counter: u32 = 0;    // 线程局部存储（linksection 可
 _ = .{ raw_bytes, is_debug, tls_counter };
 ```
 
+`comptime var` 是编译期可变变量，配 `inline while` 能在编译期跑状态机；
+`comptime` 还能强制表达式/块在编译期求值：
+
+```zig
+comptime var cv: u8 = 0;
+comptime var total: u8 = 0;
+inline while (cv < 3) : (cv += 1) total += cv; // total == 3，编译期算完
+const forced = comptime blk: { break :blk total * 2; };
+_ = forced;
+
+// @tagName：enum/union 变体名转字符串（打印优先用 {t}，需要字符串值时用它）
+const Animal = enum { Mouse, Llama };
+_ = @tagName(Animal.Llama); // "Llama"
+// std.fmt.comptimePrint：编译期拼字符串，常配 @compileError 给出带参数的报错
+_ = std.fmt.comptimePrint("n={d}", .{42});
+```
+
 ---
 
 # [15. 常用内建函数速查]($heading.id("builtins"))
@@ -617,6 +784,12 @@ _ = .{ raw_bytes, is_debug, tls_counter };
 | | `@field` / `@hasField` / `@hasDecl` | 按名访问字段 / 判断字段或 `pub` 声明是否存在 |
 | | `@embedFile` / `@import` | 编译期嵌入文件字节 / 导入模块 |
 | 诊断与控制 | `@src()` / `@panic` | 当前源码位置（文件/行/函数）/ 触发 panic |
+| 数学 | `@sqrt` / `@sin` / `@cos` / `@exp` / `@log` | 浮点数学（参数与返回同类型） |
+| | `@floor` / `@ceil` / `@round` / `@trunc` | 向下/向上/四舍五入/向零取整 |
+| | `@min` / `@max` / `@clamp` / `@abs` | 最小/最大/夹取范围/绝对值 |
+| | `@divTrunc` / `@divFloor` / `@divCeil` / `@rem` / `@mod` | 整数除法与余数，负数符号规则见第 3 节 |
+| 位运算 | `@clz` / `@ctz` / `@popCount` | 前导零/尾随零/置位数 |
+| | `@bitReverse` / `@byteSwap` / `@bitSizeOf` | 位反转/字节序翻转/类型位宽 |
 | | `@compileError` / `@compileLog` | 编译期报错 / 打印调试值（提交前删掉） |
 
 ---
@@ -683,6 +856,21 @@ try io.sleep(.fromMilliseconds(10), .awake);
 std.log.info("dice={d} now={d}", .{ dice, now_s }); // token 等密钥材料绝不打日志
 _ = token;
 ```
+
+结构化并发走 `std.Io`，不用手搓线程池。速查只记入口，细节见
+[std.Io 结构化并发与取消模型](/advanced/std-io-concurrency/)：
+
+| API | 一句话定位 |
+| --- | --- |
+| `io.async(fn, args)` | 启动任务，可能并发也可能同步执行；返回 Future |
+| `io.concurrent(fn, args)` | 保证独立并发单元，可能返回 `error.ConcurrencyUnavailable` |
+| `fut.await(io)` / `fut.cancel(io)` | 等结果 / 请求取消并等它停下 |
+| `Io.Group` | 一批无返回值任务，整体 await/cancel |
+| `Io.Select(T)` | 多路竞速，按完成顺序收结果 |
+| `Io.Queue(T)` | 有界 FIFO 通道，任务间传数据 |
+
+铁律：启动 Future 后立刻挂 `defer _ = fut.cancel(io);`，防止提前 `return` 泄漏未完成任务；
+取消发生在取消点（能返回 `error.Canceled` 的 Io 调用），不是强杀。
 
 ---
 
