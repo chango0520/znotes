@@ -1,18 +1,16 @@
 ---
 .title = "错误处理、资源管理与日志：让失败不泄漏资源",
 .description = "错误集设计、try/catch/switch、defer/errdefer、std.log 作用域日志与 CLI 退出码，一次理清。",
-.date = .date("2026-12-24T18:58:00"),
+.date = .date("2026-12-24T18:59:00"),
 .layout = "doc.shtml",
 ---
-
-> 本篇所有测试用例均已通过 `zig test` 验证（对应版本见标题徽章）。默认上下文：`const std = @import("std"); const Io = std.Io;`。
 
 # [1. 先把错误当值看]($heading.id("error-sets"))
 
 Zig 的错误不是异常，而是函数返回类型的一部分：`!T` 会自动推导出一个错误集，`ConfigError!T` 则把可能出现的错误精确写进函数签名。两种写法各有用途：
 
-- **库/模块边界写显式错误集**：调用方一眼知道要处理哪些失败分支；
-- **内部辅助函数可以用推断错误集 `!T`**：少写样板，但不要在公开 API 里用 `anyerror` 偷懒。
+- **库/模块边界写显式错误集**：调用方一眼知道要处理哪些失败分支；组合多个错误集时用 `||`（例如 `ParseError || Io.File.OpenError`）；
+- **内部辅助函数可以用推断错误集 `!T`**：少写样板，但不要在公开 API 里用 `anyerror` 偷懒（仅在顶层日志/回调等确实不关心具体分支时使用）。
 
 ```zig
 const std = @import("std");

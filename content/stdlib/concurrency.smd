@@ -1,11 +1,9 @@
 ---
 .title = "并发实战：线程、锁、条件变量与线程池",
 .description = "从 std.Thread 到 Io.Mutex/Condition，再到可复用的固定线程池；把并发原语和真实任务调度串起来。",
-.date = .date("2026-12-24T18:52:00"),
+.date = .date("2026-12-24T18:49:00"),
 .layout = "doc.shtml",
 ---
-
-> 本篇所有测试用例均已通过 `zig test` 验证（对应版本见标题徽章）。默认上下文：`const std = @import("std"); const Io = std.Io;`。
 
 # [1. 先看清并发工具箱]($heading.id("overview"))
 

@@ -1,11 +1,9 @@
 ---
 .title = "数据结构实战：LRU Cache 与线程安全任务队列",
 .description = "手写泛型 LruCache（HashMap + 双向链表）和基于 Io.Mutex/Condition 的有界任务队列，并验证 O(1) 淘汰与生产者消费者。",
-.date = .date("2026-12-24T18:51:00"),
+.date = .date("2026-12-24T18:48:00"),
 .layout = "doc.shtml",
 ---
-
-> 本篇所有测试用例均已通过 `zig test` 验证（对应版本见标题徽章）。默认上下文：`const std = @import("std"); const Io = std.Io;`。
 
 # [1. 为什么是这两个结构？]($heading.id("overview"))
 

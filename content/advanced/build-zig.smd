@@ -5,7 +5,7 @@
 .layout = "doc.shtml",
 ---
 
-> 本篇核心 `build.zig` 多模块 + 编译期选项 + C 源文件混编的可运行工程见仓库 `examples/build_zig_demo/`，CI 每次 push 都会跑 `zig build check test run` 验证（对应版本见标题徽章）。
+> 完整可运行工程见仓库 `examples/build_zig_demo/`（多模块 + 编译期选项 + C 混编）。
 
 # [1. 核心心智模型：它不是 Makefile，是一张 DAG]($heading.id("mental-model"))
 

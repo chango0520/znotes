@@ -1,15 +1,13 @@
 ---
-.title = "容器、字符串与 JSON 实战",
-.description = "非托管 ArrayList、StringHashMap 生命周期、std.mem 切片与 std.json 解析序列化。",
-.date = .date("2026-12-24T18:55:00"),
+.title = "常用集合容器：ArrayList、HashMap 与 ArrayHashMap",
+.description = "掌握 Zig 非托管 ArrayList、StringHashMap / AutoHashMap 生命周期、保序 ArrayHashMap、自定义 Context 以及常用轻量集合选型。",
+.date = .date("2026-12-24T18:56:00"),
 .layout = "doc.shtml",
 ---
 
-> 本篇所有测试用例均已通过 `zig test` 验证（对应版本见标题徽章）。
-
 # [1. `ArrayList`：默认非托管写法]($heading.id("arraylist"))
 
-旧教程里常见的 `ArrayList(T).init(gpa)` 已经过时了。Zig **从 0.15 起**默认把 `ArrayList` 做成**非托管（unmanaged）**——结构体里不再存 `allocator` 字段，既省一个指针大小，又避免每个容器都背着一份分配器。
+Zig 从 0.15 起默认把 `std.ArrayList(T)` 做成**非托管（unmanaged）**：结构体里不存 `allocator` 字段，既省一个指针大小，也避免每个容器都背着一份分配器。
 
 ```zig
 const std = @import("std");
@@ -20,26 +18,46 @@ test "ArrayList unmanaged style" {
     var list: std.ArrayList(i32) = .empty;
     defer list.deinit(gpa); // 每次需要分配的操作都显式传 gpa
 
+    try list.ensureTotalCapacity(gpa, 4); // 提前预留，避免反复扩容
     try list.append(gpa, 10);
     try list.appendSlice(gpa, &.{ 20, 30 });
     try std.testing.expectEqual(@as(usize, 3), list.items.len);
+    try std.testing.expectEqual(@as(?i32, 30), list.last());
     try std.testing.expectEqual(@as(i32, 30), list.pop().?);
+
+    // swapRemove 是 O(1)（会打乱顺序）；orderedRemove 是 O(n)（保持顺序）
+    try std.testing.expectEqual(@as(i32, 10), list.swapRemove(0));
+    list.clearRetainingCapacity(); // 清空长度但保留底层缓冲，适合循环复用
 }
 ```
 
-> 扩容会重新分配底层数组，**别在 `append` 之后继续拿着之前保存的 `&list.items[i]` 指针**，它会失效。
+如果元素数量上限已知，也可以直接挂在栈数组上，完全零堆分配：
 
-还有一条非托管版的硬规矩：**每次传的必须是同一个 allocator**。结构体里不存分配器，编译器没法帮你检查；中途换一个 `gpa` 传进去，扩容/`deinit` 就会拿错误的分配器去释放旧内存，属于未定义行为（泄漏或直接崩）。把 allocator 和 list 一起存进你的结构体、或用命名约定绑死，别靠记忆。
+```zig
+test "ArrayList fixed stack buffer" {
+    var buf: [4]u8 = undefined;
+    var list: std.ArrayList(u8) = .initBuffer(&buf);
+    try list.appendBounded('z');
+    try list.appendBounded('i');
+    try list.appendBounded('g');
+    try std.testing.expectEqualStrings("zig", list.items);
+}
+```
 
-# [2. `StringHashMap`：最容易踩的 key 生命周期坑]($heading.id("hashmap"))
+两条硬规矩：
 
-`std.StringHashMap`（托管版）在内部保存了 `allocator`，用起来顺手，但记住一句话：**它只存 key 的切片，不帮你拷贝字节！**
+- **扩容会让旧元素指针失效**：别在 `append` 之后继续拿着之前保存的 `&list.items[i]`。
+- **每次必须传同一个 allocator**：结构体里不存分配器，编译器没法检查；中途换一个 `gpa` 扩容或 `deinit`，属于未定义行为。
+
+# [2. `StringHashMap` 与 `AutoHashMap`：key 生命周期最容易踩坑]($heading.id("hashmap"))
+
+`std.StringHashMap` 和 `std.AutoHashMap` 都是托管版（内部保存 `allocator`）。用起来顺手，但记住核心约束：**`StringHashMap` 只存 key 的切片，不帮你拷贝字节！**
 
 ```zig
 test "StringHashMap vs AutoHashMap" {
     const gpa = std.testing.allocator;
 
-    // 若 key 来自临时缓冲/文件按行读取，必须先 dupe，且让 key 活得比 map 更久（LIFO 逆序释放）
+    // 若 key 来自临时缓冲或按行读取，必须先 dupe，且让 key 活得比 map 更久（LIFO 逆序释放）
     const key = try gpa.dupe(u8, "zig");
     defer gpa.free(key);
 
@@ -47,7 +65,7 @@ test "StringHashMap vs AutoHashMap" {
     defer map.deinit();
     try map.put(key, 17);
 
-    // 高频“查不到就插入并修改”推荐 getOrPut，只做一次哈希
+    // “查不到就插入并修改”优先用 getOrPut，只做一次哈希
     const gop = try map.getOrPut("rust");
     if (!gop.found_existing) {
         gop.value_ptr.* = 0;
@@ -59,84 +77,86 @@ test "StringHashMap vs AutoHashMap" {
 }
 ```
 
-- key 是整数、枚举时，用 `std.AutoHashMap(K, V)`。结构体 key 也可以，但有限定：字段里含浮点、切片等无法自动哈希的类型会直接编译报错；就算能编译，自动哈希是逐字段按位算的，含填充字节/指针字段时语义也未必是你想要的，这种情况自己写 context（自定义 `hash`/`eql`）。
-- `StringHashMap` 内部对 `[]const u8` 按内容哈希。别想用 `AutoHashMap([]const u8, V)` 代替——它不是「按指针比较」，而是**直接编译报错**（`autoHash does not allow slices here`，因为按内容还是按指针意图不明确），字符串 key 就老老实实用 `StringHashMap` 或自定义 context。
-- 上面 `getOrPut("rust")` 用的是字符串字面量，生命周期没问题；但 key 来自临时缓冲时，`getOrPut` 存进 map 的就是那个临时切片本身，必须在插入后立刻 `dupe` 并替换 `key_ptr`，`dupe` 失败还要把刚插入的条目回滚掉：
+key 来自临时缓冲区时，`getOrPut` 存进去的就是临时切片本身——必须在插入后立刻 `dupe` 并替换 `key_ptr`，失败还要回滚刚插入的条目：
 
 ```zig
 const gop = try map.getOrPut(tmp_key);
 if (!gop.found_existing) {
     gop.key_ptr.* = gpa.dupe(u8, tmp_key) catch |err| {
-        _ = map.remove(tmp_key); // dupe 失败: 回滚刚插入的条目
+        _ = map.remove(tmp_key); // dupe 失败：回滚刚插入的条目
         return err;
     };
     gop.value_ptr.* = 0;
 }
 ```
 
-- 迭代期间不要增删条目（会破坏迭代状态）；`put`/`getOrPut` 触发扩容后，之前拿到的 `value_ptr`/`key_ptr` 全部失效，别跨插入保存。`remove`/`deinit` 也不会替你释放 key/value 里嵌套的堆内存，要自己遍历释放或用 Arena 兜底。
+- key 是整数、枚举时用 `std.AutoHashMap(K, V)`；含浮点或切片字段的结构体不能直接自动哈希（编译器会直接报错，避免语义模糊）。
+- `AutoHashMap([]const u8, V)` 会直接编译报错——字符串 key 用 `StringHashMap` 或自定义 Context。
+- 迭代期间不要增删条目；触发扩容后之前拿到的 `key_ptr`/`value_ptr` 全部失效；`remove`/`deinit` 不会替你释放嵌套在 key/value 里的堆内存。
 
-# [3. `std.mem`：零分配字符串切分与裁剪]($heading.id("mem"))
+# [3. 保序哈希表：`std.array_hash_map`]($heading.id("array-hashmap"))
 
-Zig 没有内建 `String` 类，字符串就是 `[]const u8`。切分、去空白全在 `std.mem` 里，而且**默认零分配（返回原切片的子视图）**：
+旧教程里的托管版 `std.AutoArrayHashMap` / `std.StringArrayHashMap` 已在 0.16 移除，现在统一用非托管的 `std.array_hash_map.Auto(K, V)` 和 `std.array_hash_map.String(V)`。
 
-```zig
-test "std.mem split and trim" {
-    const raw = "  alpha, beta,,gamma \n";
-    const trimmed = std.mem.trim(u8, raw, " \t\r\n");
-
-    // splitScalar 保留空段；tokenizeAny 把 ", " 里的每个字符都当分隔符并跳过连续分隔符
-    var it = std.mem.tokenizeAny(u8, trimmed, ", ");
-    var count: usize = 0;
-    while (it.next()) |tok| : (count += 1) {
-        if (count == 0) try std.testing.expectEqualStrings("alpha", tok);
-        if (count == 1) try std.testing.expectEqualStrings("beta", tok);
-        if (count == 2) try std.testing.expectEqualStrings("gamma", tok);
-    }
-    try std.testing.expectEqual(@as(usize, 3), count);
-}
-```
-
-- 按列位置切、连续逗号算空列：用 `splitScalar`。注意它只是逗号切分，**不是 CSV 解析**——引号内的逗号、转义引号它都不处理，真要读 CSV 得自己写状态机或找库。
-- 拆分空白或脏分隔符（跳过空段）：用 `tokenizeScalar` / `tokenizeAny`。
-- 判断字符串相等用 `std.mem.eql(u8, a, b)`，不能写 `a == b`（Zig 不允许直接用 `==` 比较切片，会编译报错；比较 `.ptr` 也只比地址不比内容）。
-
-# [4. `std.json`：结构体直解析与序列化]($heading.id("json"))
-
-利用 `comptime` 反射，`std.json` 可以直接把 JSON 映射到强类型结构体，`parsed` 自带 Arena，一个 `defer parsed.deinit()` 就能全释放：
+和普通 `HashMap` 相比，它把所有 `keys` 和 `values` 连续存成数组，换来两个很实用的性质：**按插入顺序迭代**、**遍历热缓存友好**（可直接拿 `keys()` / `values()` 切片）：
 
 ```zig
-test "std.json parse and stringify" {
+test "array_hash_map preserves insertion order" {
     const gpa = std.testing.allocator;
-    const Config = struct {
-        name: []const u8,
-        port: u16,
-        debug: bool = false, // 缺省字段自动用默认值
-    };
 
-    const input =
-        \\{"name":"znotes","port":1990}
-    ;
-    const parsed = try std.json.parseFromSlice(Config, gpa, input, .{
-        .ignore_unknown_fields = true, // 适合消费外部 API；本地配置建议 false 防拼写静默失效
-    });
-    defer parsed.deinit();
+    var map: std.array_hash_map.String(u32) = .empty;
+    defer map.deinit(gpa);
 
-    try std.testing.expectEqualStrings("znotes", parsed.value.name);
-    try std.testing.expectEqual(@as(u16, 1990), parsed.value.port);
-    try std.testing.expectEqual(false, parsed.value.debug);
+    try map.put(gpa, "first", 1);
+    try map.put(gpa, "second", 2);
+    try map.put(gpa, "third", 3);
 
-    // 序列化：直接对接 Io.Writer.Allocating
-    var aw: std.Io.Writer.Allocating = .init(gpa);
-    defer aw.deinit();
-    try std.json.Stringify.value(parsed.value, .{}, &aw.writer);
-    try std.testing.expect(std.mem.find(u8, aw.written(), "\"port\":1990") != null);
+    try std.testing.expectEqual(@as(?u32, 2), map.get("second"));
+    try std.testing.expectEqualStrings("first", map.keys()[0]);
+    try std.testing.expectEqual(@as(u32, 3), map.values()[2]);
 }
 ```
 
-> 若 `input` 来自很快会被覆盖的缓冲区，记得在 options 里加 `.allocate = .alloc_always`，让 `parsed` 把所有字符串都拷进自己的 Arena。
+# [4. 自定义 HashMap Context]($heading.id("context"))
 
-两个边界要记牢：
+当你需要“忽略大小写的字符串 key”或“只按某几个字段比较的结构体 key”时，写一个只含 `hash` 和 `eql` 的 Context 结构体：
 
-- `parsed.value` 里的字符串切片活在 `parsed` 的 Arena 里，**`parsed.deinit()` 之后全部失效**；要长期保存某个字段，先 `dupe` 出来。默认 `.alloc_if_needed` 时，没转义的字符串还可能直接引用 `input` 原文，那时连 `input` 的生命周期也要一起考虑。
-- `std.json` 没有内置的输入总长/嵌套深度上限（options 里的 `max_value_len` 只限制单个字符串值的长度）。解析不可信输入前，自己先卡总字节数；深层嵌套的 `[]`/`{}` 会让扫描器按深度分配内存，不设防就是现成的内存 DoS 入口。
+```zig
+const CaseInsensitiveContext = struct {
+    pub fn hash(_: @This(), key: []const u8) u64 {
+        var h = std.hash.Wyhash.init(0);
+        for (key) |ch| {
+            const lower = std.ascii.toLower(ch);
+            h.update(&.{lower});
+        }
+        return h.final();
+    }
+
+    pub fn eql(_: @This(), a: []const u8, b: []const u8) bool {
+        return std.ascii.eqlIgnoreCase(a, b);
+    }
+};
+
+test "custom case-insensitive HashMap context" {
+    const gpa = std.testing.allocator;
+    var map: std.HashMap([]const u8, u32, CaseInsensitiveContext, std.hash_map.default_max_load_percentage) = .init(gpa);
+    defer map.deinit();
+
+    try map.put("Content-Type", 1);
+    try std.testing.expectEqual(@as(?u32, 1), map.get("content-type"));
+}
+```
+
+# [5. 其他常用轻量集合速览]($heading.id("more"))
+
+写业务前先扫一眼这张表，很多时候不用自己手搓数据结构：
+
+| 需求 | 标准库类型 | 关键特点 |
+| --- | --- | --- |
+| 编译期固定的字符串映射表 | `std.StaticStringMap(V)` | 零堆分配，适合关键字/命令分发 |
+| 以密集枚举为键的数组映射 | `std.EnumMap(E, V)` / `std.EnumSet(E)` | 底层按 `@backingInt` 索引，紧凑且 O(1) |
+| 定长位集合 | `std.bit_set.Integer(n)` / `.Array` | 用 `.empty` / `.full` 初始化 |
+| 面向缓存的 SoA 动态数组 | `std.MultiArrayList(T)` | 每个结构体字段单独存连续数组 |
+| 无序/有序哈希表（保序遍历） | `std.array_hash_map.Auto` / `.String` | 连续存储 `keys()` / `values()` |
+
+> **下一步**：字符串切分/查找/字节序见 [std.mem](/stdlib/mem/)，格式化与解析见 [std.fmt](/stdlib/fmt/)，JSON 见 [std.json](/stdlib/json/)。想看手写 LRU 与线程安全队列，见 [数据结构实战](/stdlib/data-structures/)。

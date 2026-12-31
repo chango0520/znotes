@@ -5,7 +5,7 @@
 .layout = "doc.shtml",
 ---
 
-> 完整可编译实现是仓库里的 `examples/src/mini_pi.zig` 单文件（22 个测试，CI 全量跑），本篇代码块是与之对应的节选。接上一篇 [Mini-Pi（一）](/projects/mini-pi-core/)。
+> 完整可编译实现见仓库 `examples/src/mini_pi.zig`。接上一篇 [Mini-Pi（一）](/projects/mini-pi-core/)。
 
 # [1. 这一篇要解决哪两件事？]($heading.id("goal"))
 

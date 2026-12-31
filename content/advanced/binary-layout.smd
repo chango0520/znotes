@@ -8,7 +8,7 @@
 .layout = "doc.shtml",
 ---
 
-> 完整可编译实现与 6 个单元测试见仓库 `examples/src/binary_layout.zig`（CI 全量跑 `zig test` 验证，对应版本见标题徽章）。本篇代码块均为与之对应的节选。默认上下文：`const std = @import("std"); const Io = std.Io; const mem = std.mem;`。
+> 完整可编译代码见仓库 `examples/src/binary_layout.zig`（含 6 个单元测试）。
 
 前面写 `tcp-echo`、`http-server` 和 `Mini-Pi` 都在和文本/JSON 打交道。一旦碰上网络帧、文件头（PNG/WAV/ELF）、嵌入式寄存器或 C ABI，就得把内存里的**每一个字节和每一个比特**看清。
 

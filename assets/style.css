@@ -452,6 +452,17 @@ html[data-theme="dark"] .theme-btn .icon-moon {
     font-size: 16px;
 }
 
+.doc-summary {
+    margin: 10px 0 22px;
+    padding: 10px 16px;
+    border-left: 3px solid var(--accent);
+    border-radius: 0 8px 8px 0;
+    background: var(--accent-bg);
+    color: var(--fg);
+    font-size: 16px;
+    line-height: 1.65;
+}
+
 /* ---------- 正文 ---------- */
 
 .doc-body {

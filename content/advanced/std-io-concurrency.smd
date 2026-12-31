@@ -8,7 +8,7 @@
 .layout = "doc.shtml",
 ---
 
-> 完整可编译实现与 5 个单元测试见仓库 `examples/src/io_concurrency.zig`（CI 全量跑 `zig test` 验证，对应版本见标题徽章）。本篇代码块均为与之对应的节选。默认上下文：`const std = @import("std"); const Io = std.Io;`。
+> 完整可编译代码见仓库 `examples/src/io_concurrency.zig`（含 5 个单元测试）。
 
 前面 [并发实战](/stdlib/concurrency/) 用 OS 线程和锁手搓了线程池，[数据结构实战](/stdlib/data-structures/) 也反复提醒 `error.Canceled` 不是关闭。但日常写业务时，优先应该直接用 **`std.Io` 自带的结构化并发原语**——同一套代码能对接不同底层调度器，而且任务生命周期天然有边界。
 

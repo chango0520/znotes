@@ -1,11 +1,9 @@
 ---
-.title = "std.Io：文件、流式读写与目录",
-.description = "搞懂 Zig 新 I/O 抽象：stdout 缓冲、内存 Writer、文件整读/按行读与目录遍历。",
-.date = .date("2026-12-24T18:56:00"),
+.title = "std.Io：stdout 缓冲、内存流与文件读写",
+.description = "搞懂 Zig 新 I/O 抽象：stdout 缓冲、内存 Writer（fixed/Allocating）以及文件整读与流式按行读取。",
+.date = .date("2026-12-24T18:57:00"),
 .layout = "doc.shtml",
 ---
-
-> 本篇所有代码均已实测编译运行（对应版本见标题徽章）。默认上下文：`const std = @import("std"); const Io = std.Io;`。
 
 # [1. 核心原理：为什么到处都要传 `io`？]($heading.id("why-io"))
 
@@ -95,25 +93,10 @@ while (try reader.takeDelimiter('\n')) |line| {
 > - **跳过超长行**：catch `error.StreamTooLong` 后用 `try reader.discardDelimiterInclusive('\n')` 把这一行丢掉再继续；
 > - **真·任意长行**：改用 `reader.streamDelimiter(&aw.writer, '\n')` 把一行流式写进 `Io.Writer.Allocating`（注意它不消费分隔符，读完要再 `discardDelimiterInclusive('\n')` 或 `toss(1)`），代价是每行一次堆分配，记得给总长封顶防 DoS。
 
-# [5. 目录遍历]($heading.id("dir"))
-
-```zig
-var dir = try cwd.openDir(io, ".", .{ .iterate = true });
-defer dir.close(io);
-
-var it = dir.iterate();
-while (try it.next(io)) |entry| {
-    // entry.name 指向迭代器内部缓冲，下一轮 next() 后失效，要保存必须 dupe
-    // entry.kind 是枚举（格式化用 {t}），但某些文件系统上可能是 .unknown，
-    // 不能无条件依赖它判断文件/目录，关键判断用 statFile 复核
-    std.debug.print("{s} ({t})\n", .{ entry.name, entry.kind });
-}
-```
-
-# [6. 踩坑预警]($heading.id("pitfalls"))
+# [5. 踩坑预警]($heading.id("pitfalls"))
 
 1. **忘了 `flush()`**：带缓冲的 `File.Writer` 在退出函数或调用 `std.process.exit()` 时**不会自动 flush**，输出直接消失。注意 `flush()` 只是把用户态缓冲交给 OS，**不等于落盘**；真要断电耐久得再 `file.sync(io)`。
 2. **`takeDelimiter` 行长上限与切片复用**：单行放不进 reader buffer 就 `error.StreamTooLong` 且 reader 不前进（重试死循环，处理办法见第 4 节）；返回切片下一轮会被覆盖，想存进列表/哈希表必须 `gpa.dupe(u8, line)`；CRLF 残留的 `\r` 要自己 trim。
-3. **打开目录遍历要加 `.iterate = true`**：不加就迭代是 **illegal behavior**（安全模式可能 panic），不是能 `catch` 的错误，别指望运行时兜底。
-4. **`readFileAlloc` 必须传容量策略**：写 `.limited(N)` 显式封顶，别无脑放大上限。
-5. **`Io.Dir.cwd()` 不要 `close`**：它是特殊句柄（POSIX 上就是 `AT_FDCWD`），不是你打开的资源；只有自己 `openDir` 拿到的 `Dir` 才需要 `defer dir.close(io)`。
+3. **`readFileAlloc` 必须传容量策略**：写 `.limited(N)` 显式封顶，别无脑放大上限。
+4. **`Io.Dir.cwd()` 不要 `close`**：它是特殊句柄（POSIX 上就是 `AT_FDCWD`），不是你打开的资源；只有自己 `openDir` 拿到的 `Dir` 才需要 `defer dir.close(io)`。
+5. **目录遍历、重命名、复制与原子写**：已独立收拢到 [文件系统与路径](/stdlib/fs/)（记得遍历时加 `.iterate = true`）。

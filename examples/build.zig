@@ -3,12 +3,16 @@ const std = @import("std");
 // 每篇笔记对应一个自包含的示例文件，`zig build test` 全部跑一遍。
 // 新增笔记时：在 src/ 下加文件，并把文件名加进下面的列表。
 const example_files = [_][]const u8{
-    "src/allocators.zig",
-    "src/containers.zig",
     "src/errors_logging.zig",
+    "src/allocators.zig",
     "src/io.zig",
+    "src/containers.zig",
+    "src/mem.zig",
+    "src/fmt.zig",
+    "src/json.zig",
+    "src/fs.zig",
+    "src/config.zig",
     "src/testing.zig",
-    "src/fs_config.zig",
     "src/concurrency.zig",
     "src/data_structures.zig",
     "src/comptime.zig",

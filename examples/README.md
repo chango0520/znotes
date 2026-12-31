@@ -18,12 +18,16 @@ zig test src/containers.zig    # 单个示例
 
 | 示例文件 | 对应笔记 | 状态 |
 |---|---|---|
-| `src/allocators.zig` | `content/stdlib/allocators.smd` | ✅ |
-| `src/containers.zig` | `content/stdlib/containers.smd` | ✅ |
 | `src/errors_logging.zig` | `content/stdlib/errors-logging.smd` | ✅ |
-| `src/io.zig` | `content/stdlib/io.smd` | ✅（原文无 test，补了 3 个） |
+| `src/allocators.zig` | `content/stdlib/allocators.smd` | ✅ |
+| `src/io.zig` | `content/stdlib/io.smd` | ✅ |
+| `src/containers.zig` | `content/stdlib/containers.smd` | ⏳ 待 CI 验证 |
+| `src/mem.zig` | `content/stdlib/mem.smd` | ⏳ 待 CI 验证 |
+| `src/fmt.zig` | `content/stdlib/fmt.smd` | ⏳ 待 CI 验证 |
+| `src/json.zig` | `content/stdlib/json.smd` | ⏳ 待 CI 验证 |
+| `src/fs.zig` | `content/stdlib/fs.smd` | ⏳ 待 CI 验证 |
+| `src/config.zig` | `content/stdlib/config.smd` | ⏳ 待 CI 验证 |
 | `src/testing.zig` | `content/stdlib/testing.smd` | ✅ |
-| `src/fs_config.zig` | `content/stdlib/fs-config.smd` | ✅ |
 | `src/concurrency.zig` | `content/stdlib/concurrency.smd` | ✅ |
 | `src/data_structures.zig` | `content/stdlib/data-structures.smd` | ✅ |
 | `src/comptime.zig` | `content/advanced/comptime.smd` | ✅ |

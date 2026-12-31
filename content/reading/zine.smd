@@ -8,7 +8,7 @@
 .layout = "doc.shtml",
 ---
 
-> 本篇模式提炼自构建本站的工具 **[Zine](https://github.com/kristoff-it/zine) `v0.14.1`**（`src/table.zig`、`src/StringTable.zig`、`src/PathTable.zig`、`src/worker.zig`、`src/channel.zig`）。Zine `v0.14.1` 当时使用 Zig 0.16 API，仓库里的可编译示例 `examples/src/zine_patterns.zig` 已按当前稳定版适配并通过 `zig test` 验证（对应版本见标题徽章）。
+> 源码来自 **[Zine](https://github.com/kristoff-it/zine) `v0.14.1`**（`src/table.zig`、`src/StringTable.zig`、`src/PathTable.zig`、`src/worker.zig`、`src/channel.zig`），该版本当时使用 Zig 0.16 API；适配当前版本的完整示例见 `examples/src/zine_patterns.zig`。
 
 你正在看的 ZNotes 就是用 Zine 生成的。比起一上来啃 `TigerBeetle` 几十万行代码，Zine 的源码短小、务实、地道，特别适合作为第一篇 Zig 开源项目导读。它最值得抄回自己项目的三个模式分别是：**驻留表句柄化**、**`packed struct` 组合键**、**`tagged union` + Arena 复用**。
 

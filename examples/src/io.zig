@@ -5,8 +5,7 @@
 //! - 第 3 节内存流片段包成 test, 补 gpa = std.testing.allocator 及断言;
 //! - 第 4 节文件片段包成 test: io/gpa 补为 std.testing.io/allocator,
 //!   目录由 cwd 改为 tmpDir (避免在仓库根目录建/删文件, 逻辑不变),
-//!   按行打印改为收集断言;
-//! - 第 5 节目录遍历片段包成 test: 遍历 tmpDir 并断言条目, 代替打印。
+//!   按行打印改为收集断言。
 
 const std = @import("std");
 const Io = std.Io;
@@ -82,29 +81,4 @@ test "file write, read whole and read lines" {
         if (line_count == 3) try std.testing.expectEqualStrings("line3", line);
     }
     try std.testing.expectEqual(@as(usize, 3), line_count);
-}
-
-test "directory iteration" {
-    const io = std.testing.io;
-    var tmp = std.testing.tmpDir(.{ .iterate = true });
-    defer tmp.cleanup();
-    try tmp.dir.writeFile(io, .{ .sub_path = "a.txt", .data = "a" });
-    try tmp.dir.writeFile(io, .{ .sub_path = "b.txt", .data = "b" });
-
-    var dir = try tmp.dir.openDir(io, ".", .{ .iterate = true });
-    defer dir.close(io);
-
-    var it = dir.iterate();
-    var count: usize = 0;
-    while (try it.next(io)) |entry| {
-        // entry.name 指向迭代器内部缓冲，下一轮 next() 后失效，要保存必须 dupe
-        // entry.kind 在某些文件系统上可能是 .unknown，关键判断用 statFile 复核
-        const kind = if (entry.kind == .unknown)
-            (try dir.statFile(io, entry.name, .{})).kind
-        else
-            entry.kind;
-        try std.testing.expectEqual(Io.File.Kind.file, kind);
-        count += 1;
-    }
-    try std.testing.expectEqual(@as(usize, 2), count);
 }

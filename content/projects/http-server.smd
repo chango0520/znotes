@@ -5,8 +5,6 @@
 .layout = "doc.shtml",
 ---
 
-> 本篇协议层测试与 `server.zig` 编译、真实端口 `curl` 验证均已完成（对应版本见标题徽章）。默认上下文：`const std = @import("std"); const Io = std.Io;`。
-
 # [1. 我们要做什么，怎么用？]($heading.id("goal"))
 
 前面 `minigrep` 和 `tcp-echo` 已经把“核心逻辑只依赖 `*Io.Reader` / `*Io.Writer`”讲透了，这次把它用到 HTTP 上：写一个只支持 GET/HEAD 的迷你 HTTP/1.1 服务器，提供三个路由：

@@ -5,8 +5,6 @@
 .layout = "doc.shtml",
 ---
 
-> 本篇所有代码与测试用例均已通过 `zig test` 验证（对应版本见标题徽章）。
-
 # [1. 我们要做什么，怎么用？]($heading.id("goal"))
 
 我们要实现一个迷你版 `grep`，叫 **`minigrep`**：给它一个关键词和一个文件路径，它就把文件里所有包含这个关键词的行连同行号一起打印出来；加上 `-i` 参数就忽略大小写。
@@ -38,7 +36,7 @@ zig build run -- -i zig README.md
 | `Io.Dir.cwd().openFile` / `file.reader` / `takeDelimiter` | [std.Io](/stdlib/io/) | 打开文件、建缓冲读取器、按行读取 |
 | `Io.File.stdout().writerStreaming` / `flush` | [std.Io](/stdlib/io/) | 带缓冲地往终端 stdout 打印 |
 | `Io.Writer.Allocating` | [std.Io](/stdlib/io/) | 内存里的动态输出流（单测里用来“接住”输出） |
-| `std.mem.eql` / `std.mem.find` | [容器与字符串](/stdlib/containers/) | 判断字符串相等、查找子串位置 |
+| `std.mem.eql` / `std.mem.find` | [std.mem](/stdlib/mem/) | 判断字符串相等、查找子串位置 |
 | **`Io.Reader.fixed`** | **本篇新面孔** | 和 `Io.Writer.fixed` 刚好相反，把一段内存字符串包装成只读流 `*Io.Reader`，单测神器 |
 | **`std.ascii.findIgnoreCase`** | **本篇新面孔** | 忽略 ASCII 大小写查找子串（0.17 起替代已移除的 `indexOfIgnoreCase`） |
 | `std.testing.expect*` | [测试进阶](/stdlib/testing/) | 单元测试断言：`expectEqual` 比数值，`expectEqualStrings` 比字符串，`expectError` 断言应该报错 |

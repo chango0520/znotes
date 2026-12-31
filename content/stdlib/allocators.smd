@@ -1,11 +1,9 @@
 ---
 .title = "分配器实战：选型、生命周期与防泄漏",
 .description = "分清 SafeAllocator、ArenaAllocator、FixedBufferAllocator 与 BufferFirstAllocator 的使用场景与所有权惯例。",
-.date = .date("2026-12-24T18:57:00"),
+.date = .date("2026-12-24T18:58:00"),
 .layout = "doc.shtml",
 ---
-
-> 本篇示例按当前稳定版推荐 API 编写（具体版本见标题徽章）。
 
 # [1. 核心原则：选对分配器比抠细节更重要]($heading.id("overview"))
 
@@ -18,6 +16,8 @@ Zig 没有 GC，但也不是让你到处手写 `malloc/free`——它的解法�
 | `FixedBufferAllocator` | 栈上/静态小缓冲，热路径或嵌入式零系统调用 | 一般无需逐个释放（丢弃缓冲即可）；只有释放最近一次分配才能回收空间 |
 | `BufferFirstAllocator` | 优先用栈缓冲，不够时自动回退到堆分配器 | 每次分配都通过它逐个 `free`，没有「整体清理」 |
 | `std.testing.allocator` | 单元测试专用，自带泄漏检测 | 测完自动报泄漏并让测试失败 |
+
+此外还有 `std.heap.page_allocator`（直接走 OS 页分配，适合做底层 backing）、`std.heap.smp_allocator`（ReleaseFast 高性能多线程通用分配器）与 `std.heap.c_allocator`（需链接 libc）。`std.mem.Allocator` 本身是 `*anyopaque` + vtable 接口，原理见 [语法速查：*anyopaque](/syntax/#anyopaque)。
 
 # [2. `SafeAllocator`：开发期抓泄漏神器]($heading.id("safe"))
 

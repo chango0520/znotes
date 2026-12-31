@@ -5,9 +5,9 @@
 .layout = "doc.shtml",
 ---
 
-> 完整可编译代码在仓库 `examples/src/http_server_prod.zig`（单文件，含真实端口端到端测试），CI 每次 push 都跑 `zig test` 验证（对应版本见标题徽章）。本篇代码块是节选，与示例关键部分一致。默认上下文：`const std = @import("std"); const Io = std.Io; const http = std.http;`。
+> 完整可编译代码见仓库 `examples/src/http_server_prod.zig`。
 >
-> 先说清边界：这篇的「生产化」指**过载、慢连接、路径穿越、关机挂死**这四类演示代码最常见的死法都有了对策。它仍然没有 TLS、限流、访问日志轮转、Range/ETag、HTTP/2——已知限制在文末诚实列出，别拿它直接裸奔公网。
+> **边界说明**：本文的「生产化」指过载、慢连接、路径穿越、关机挂死这四类常见死法都有了对策；仍不含 TLS、限流、访问日志轮转、Range/ETag、HTTP/2，别直接裸奔公网。
 
 # [1. 和「迷你 HTTP 服务器」有什么区别？]($heading.id("diff"))
 
@@ -100,7 +100,7 @@ pub fn validate(cfg: ServerConfig) ConfigError!void {
 
 - **未知字段不忽略**：`ignore_unknown_fields = true` 会让 `wokers` 这种拼写错误被悄悄吞掉，运维以为限流生效其实没有。示例用默认的严格模式，拼错直接报错。
 - **配置文件不存在不静默用默认值**：`loadFromFile` 把 `error.FileNotFound` 抛给调用方；只有「没显式指定路径、用默认 config.json」时 main 才打一行日志后用默认值。路径写错 = 明确报错，而不是以默认端口裸奔。
-- 环境变量层先解析到临时副本、校验通过再提交，避免半更新配置（同 [fs-config](/stdlib/fs-config/) 的做法）。
+- 环境变量层先解析到临时副本、校验通过再提交，避免半更新配置（同 [配置管理](/stdlib/config/) 的做法）。
 
 # [4. 静态文件：先解码，再校验，拒 dotfile]($heading.id("static"))
 
