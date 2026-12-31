@@ -6,11 +6,12 @@ Zig 学习笔记，用 [Zine](https://zine-ssg.io/) 构建，托管在 GitHub Pa
 
 ## 本地开发
 
-需要 [Zine](https://zine-ssg.io/) v0.14.1（单二进制，`zine_version` 已写在 `zine.ziggy` 里）。
+需要 [Zine](https://zine-ssg.io/) v0.14.1（单二进制，`zine_version` 已写在 `zine.ziggy` 里）和 Zig 0.17.1（用于构建期生成全站搜索索引 `assets/search-index.json`，该文件已加入 `.gitignore`）。
 
 ```sh
-zine          # 启动开发服务器 http://localhost:1990/znotes/
-zine release  # 构建到 public/
+zig run tools/gen_search_index.zig  # 生成 assets/search-index.json
+zine                                # 启动开发服务器 http://localhost:1990/znotes/
+zine release                        # 构建到 public/
 ```
 
 ## 目录结构
@@ -26,17 +27,19 @@ content/
   advanced/                   # 工程化与进阶（build.zig / comptime）
   projects/                   # 项目实战（minigrep / tcp-echo / HTTP / Mini-Pi）
 layouts/
-  templates/base.shtml        # 公共骨架（顶栏 / 侧边栏 / 主题切换）
+  templates/base.shtml        # 公共骨架（顶栏 / 侧边栏 / 搜索弹层 / 主题切换）
   home.shtml                  # 首页布局（含动态生成的官方文档链接）
   section.shtml               # 分区页布局
   doc.shtml                   # 文档页布局（版本徽章 / 页内目录 / 上下篇 / Last updated）
 assets/
   favicon.svg                 # 站点图标
   fonts/                      # 本地 JetBrains Mono 字体
-  style.css                   # 浅色/深色双主题 + 语法高亮配色
-  main.js                     # 主题切换、抽屉菜单、代码复制、目录高亮
-.github/workflows/deploy.yml  # push 到 main 自动构建并部署 Pages
-.github/workflows/ci.yml      # push/PR 时跑 examples 测试 + 站点构建检查
+  style.css                   # 浅色/深色双主题 + 语法高亮配色 + 搜索弹层样式
+  main.js                     # 主题切换、抽屉菜单、代码复制、目录高亮、全站搜索
+tools/
+  gen_search_index.zig        # 构建期全站搜索索引生成器（输出 assets/search-index.json）
+.github/workflows/deploy.yml  # push 到 main 自动生成索引、构建并部署 Pages
+.github/workflows/ci.yml      # push/PR 时跑 examples 测试 + 搜索索引测试 + 站点构建检查
 examples/                     # 每篇笔记的可编译示例（zig build test 全量验证，见 examples/README.md）
 ```
 

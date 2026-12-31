@@ -40,6 +40,16 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - name: Setup Zig
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+      - name: Check & test search index generator
+        run: |
+          zig fmt --check tools/gen_search_index.zig
+          zig test tools/gen_search_index.zig
+      - name: Generate search index
+        run: zig run tools/gen_search_index.zig
       - name: Setup Zine
         uses: kristoff-it/setup-zine@v2
       - name: Build site (check only, no deploy)
