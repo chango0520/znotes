@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Phase 1 only. Keep the tested preview pinned and isolated from the Zine source.
+  # Phase 2 full equivalent preview. Keep the tested preview pinned and isolated from the Zine source.
   preview:
     permissions:
       contents: read
@@ -24,12 +24,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 721947b659a2f8ba593aee5b3e50b9b1411dc679
+          ref: a3e1c4f2398bdb9a17c24c17736cf74ffc485bfa
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Build the three-page Starlight preview
+      - name: Build the full Phase 2 Starlight preview
         working-directory: preview
         run: |
           npm ci --no-audit --no-fund
