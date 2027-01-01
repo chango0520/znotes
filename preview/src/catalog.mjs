@@ -303,6 +303,47 @@ export const articles = [
 
 export const featuredArticles = articles.filter((a) => a.featured);
 
+export const readingRoutes = [
+  {
+    id: 'quick',
+    tag: '快速查用',
+    title: '写代码随手查',
+    blurb: '从语法速查、缓冲流到 CLI 小工具，先跑起来再抠细节。',
+    icon: 'M8 6l-6 6 6 6M16 6l6 6-6 6M14 3l-4 18',
+    steps: [
+      { slug: 'syntax', label: '语法速查' },
+      { slug: 'stdlib/io', label: 'std.Io' },
+      { slug: 'projects/minigrep', label: 'minigrep' },
+    ],
+  },
+  {
+    id: 'engineering',
+    tag: '工程实践',
+    title: '搭项目与网络服务',
+    blurb: '理清构建、测试、网络与 HTTP 服务器，核心逻辑零外部依赖可测。',
+    icon: 'M3 4h18v16H3zM7 9l3 3-3 3m6 0h4',
+    steps: [
+      { slug: 'advanced/build-zig', label: 'build.zig' },
+      { slug: 'stdlib/testing', label: '测试进阶' },
+      { slug: 'stdlib/net', label: '网络' },
+      { slug: 'projects/http-server', label: 'HTTP 服务' },
+    ],
+  },
+  {
+    id: 'internals',
+    tag: '深入机制',
+    title: '内存布局与源码',
+    blurb: '按生命周期选分配器，看懂容器、二进制协议与开源项目取舍。',
+    icon: 'M3 5h18v14H3zM7 9v6m5-6v6m5-6v6M7 2v3m5-3v3m5-3v3M7 19v3m5-3v3m5-3v3',
+    steps: [
+      { slug: 'stdlib/allocators', label: '分配器' },
+      { slug: 'stdlib/containers', label: '常用容器' },
+      { slug: 'advanced/binary-layout', label: '二进制布局' },
+      { slug: 'reading/zine', label: 'Zine 导读' },
+    ],
+  },
+];
+
 export const sectionPages = sections.map((s) => ({
   slug: s.slug,
   category: s.label,

@@ -128,6 +128,15 @@ try {
           await page.locator(search).tap();
           const dialog = page.locator('site-search dialog');
           await dialog.locator('input').first().waitFor();
+          await page.waitForTimeout(200);
+          const topBefore = await dialog.evaluate((el) => Math.round(el.getBoundingClientRect().top));
+          const origSize = page.viewportSize();
+          await page.setViewportSize({ width: origSize.width, height: Math.max(360, origSize.height - 260) });
+          await page.waitForTimeout(100);
+          const topAfter = await dialog.evaluate((el) => Math.round(el.getBoundingClientRect().top));
+          assert.equal(topAfter, topBefore, `Search dialog top drifted on keyboard resize: ${topBefore} -> ${topAfter}`);
+          await page.setViewportSize(origSize);
+          await page.waitForTimeout(100);
           await page.screenshot({ path: `shots/${width}-glass-search.png`, animations: 'disabled' });
           assert.match(await dialog.evaluate((el) => getComputedStyle(el, '::backdrop').backdropFilter), /blur/);
           await page.touchscreen.tap(width / 2, page.viewportSize().height - 12);
@@ -146,8 +155,8 @@ try {
       }
 
       if (!slug) {
-        assert.equal(await page.locator('.choices a').count(), 3);
-        assert.equal(await page.locator('.sections-grid a').count(), sections.length);
+        assert.equal(await page.locator('.choices .route-card').count(), 3);
+        assert.equal(await page.locator('.section-strip a').count(), sections.length + 1);
         continue;
       }
 
