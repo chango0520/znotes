@@ -27,9 +27,9 @@ zig test src/containers.zig    # 单个示例
 | `src/json.zig` | `content/stdlib/json.smd` | ✅ |
 | `src/fs.zig` | `content/stdlib/fs.smd` | ✅ |
 | `src/config.zig` | `content/stdlib/config.smd` | ✅ |
-| `src/process.zig` | `content/stdlib/process.smd` | ⏳ 待 CI 验证 |
-| `src/net.zig` | `content/stdlib/net.smd` | ⏳ 待 CI 验证 |
-| `src/http_client.zig` | `content/stdlib/http-client.smd` | ⏳ 待 CI 验证 |
+| `src/process.zig` | `content/stdlib/process.smd` | ✅ |
+| `src/net.zig` | `content/stdlib/net.smd` | ✅ |
+| `src/http_client.zig` | `content/stdlib/http-client.smd` | ✅ |
 | `src/testing.zig` | `content/stdlib/testing.smd` | ✅ |
 | `src/concurrency.zig` | `content/stdlib/concurrency.smd` | ✅ |
 | `src/data_structures.zig` | `content/stdlib/data-structures.smd` | ✅ |
@@ -41,7 +41,7 @@ zig test src/containers.zig    # 单个示例
 | `src/tcp_echo.zig` | `content/projects/tcp-echo.smd` | ✅（原文缺 main，补了胶水并标注） |
 | `src/http_server.zig` | `content/projects/http-server.smd` | ✅ |
 | `src/http_server_prod.zig` | `content/projects/http-server-prod.smd` | ✅ |
-| `src/mini_pi.zig` | `content/projects/mini-pi-*.smd`（三篇） | ✅ |
+| `src/mini_pi.zig` | `content/projects/mini-pi-*.smd`（四篇） | ⏳ 待 CI 验证 |
 | `src/zine_patterns.zig` | `content/reading/zine.smd` | ✅ |
 | `src/syntax.zig` | `content/syntax.smd` | ✅（收录可独立验证的速查片段） |
 

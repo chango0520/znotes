@@ -1117,6 +1117,390 @@ pub const SessionStore = struct {
 };
 
 // ===========================================================================
+// 6.5 薄 CLI 外壳：流式 ANSI 渲染、交互确认与分层 Arena REPL
+// ===========================================================================
+
+pub const CliError = error{
+    UnknownArg,
+    MissingValue,
+    InvalidPromptMode,
+    InvalidNumber,
+    MissingConfig,
+};
+
+pub const CliConfig = struct {
+    base_url: []const u8 = "",
+    api_key: []const u8 = "",
+    model: []const u8 = "",
+    session_path: ?[]const u8 = null,
+    prompt_mode: PromptMode = .full,
+    no_color: bool = false,
+    loop_cfg: LoopConfig = .{},
+};
+
+/// 仅当输出是 TTY 且未设置非空 NO_COLOR 环境变量时才输出 ANSI 转义码，
+/// 避免管道/重定向到日志时混进控制字符。
+pub fn shouldUseColor(is_tty: bool, no_color_env: ?[]const u8) bool {
+    if (!is_tty) return false;
+    if (no_color_env) |v| return v.len == 0;
+    return true;
+}
+
+/// 从环境变量取默认值，再用 CLI 参数覆盖。
+/// 传入的 args 不含 argv[0]（即传入 args[1..]）。
+pub fn parseCliArgs(args: []const []const u8, env: *const std.process.Environ.Map) CliError!CliConfig {
+    var cfg: CliConfig = .{
+        .base_url = env.get("OPENAI_BASE_URL") orelse "",
+        .api_key = env.get("OPENAI_API_KEY") orelse "",
+        .model = env.get("OPENAI_MODEL") orelse "",
+        .no_color = if (env.get("NO_COLOR")) |v| v.len > 0 else false,
+    };
+
+    var i: usize = 0;
+    while (i < args.len) : (i += 1) {
+        const arg = args[i];
+        if (std.mem.eql(u8, arg, "--no-color")) {
+            cfg.no_color = true;
+        } else if (std.mem.eql(u8, arg, "--session")) {
+            i += 1;
+            if (i >= args.len or args[i].len == 0) return error.MissingValue;
+            cfg.session_path = args[i];
+        } else if (std.mem.startsWith(u8, arg, "--session=")) {
+            const v = arg["--session=".len..];
+            if (v.len == 0) return error.MissingValue;
+            cfg.session_path = v;
+        } else if (std.mem.startsWith(u8, arg, "--model=")) {
+            const v = arg["--model=".len..];
+            if (v.len == 0) return error.MissingValue;
+            cfg.model = v;
+        } else if (std.mem.startsWith(u8, arg, "--base-url=")) {
+            const v = arg["--base-url=".len..];
+            if (v.len == 0) return error.MissingValue;
+            cfg.base_url = v;
+        } else if (std.mem.startsWith(u8, arg, "--prompt-mode=")) {
+            const v = arg["--prompt-mode=".len..];
+            if (std.mem.eql(u8, v, "full")) {
+                cfg.prompt_mode = .full;
+            } else if (std.mem.eql(u8, v, "minimal")) {
+                cfg.prompt_mode = .minimal;
+            } else {
+                return error.InvalidPromptMode;
+            }
+        } else if (std.mem.startsWith(u8, arg, "--max-steps=")) {
+            const v = arg["--max-steps=".len..];
+            const n = std.fmt.parseUnsigned(usize, v, 10) catch return error.InvalidNumber;
+            if (n == 0) return error.InvalidNumber;
+            cfg.loop_cfg.max_steps = n;
+        } else if (std.mem.startsWith(u8, arg, "--prompt-price=")) {
+            const v = arg["--prompt-price=".len..];
+            cfg.loop_cfg.prompt_price_per_million = std.fmt.parseFloat(f64, v) catch return error.InvalidNumber;
+        } else if (std.mem.startsWith(u8, arg, "--completion-price=")) {
+            const v = arg["--completion-price=".len..];
+            cfg.loop_cfg.completion_price_per_million = std.fmt.parseFloat(f64, v) catch return error.InvalidNumber;
+        } else {
+            return error.UnknownArg;
+        }
+    }
+    return cfg;
+}
+
+const ansi_reset = "\x1b[0m";
+const ansi_dim = "\x1b[2m";
+const ansi_bold_yellow = "\x1b[1;33m";
+const ansi_cyan = "\x1b[36m";
+const ansi_green = "\x1b[32m";
+const ansi_red = "\x1b[31m";
+const ansi_yellow = "\x1b[33m";
+
+fn previewOneLine(s: []const u8, max_len: usize) []const u8 {
+    const end = std.mem.findScalar(u8, s, '\n') orelse s.len;
+    const line = std.mem.trimEnd(u8, s[0..end], "\r");
+    return line[0..@min(line.len, max_len)];
+}
+
+/// 轻量行内 ANSI 渲染器（非全屏、不吞滚屏历史）。
+/// 只依赖 *Io.Writer，方便用内存流直接跑单测。
+pub const TerminalRenderer = struct {
+    out: *Io.Writer,
+    use_color: bool = false,
+
+    fn styled(self: *TerminalRenderer, code: []const u8, text: []const u8) void {
+        if (self.use_color) self.out.writeAll(code) catch return;
+        self.out.writeAll(text) catch return;
+        if (self.use_color) self.out.writeAll(ansi_reset) catch return;
+    }
+
+    pub fn printPrompt(self: *TerminalRenderer) void {
+        self.styled(ansi_bold_yellow, "> ");
+        self.out.flush() catch {};
+    }
+
+    pub fn printError(self: *TerminalRenderer, err: anyerror) void {
+        self.styled(ansi_red, "[error] ");
+        self.out.print("{t}\n", .{err}) catch {};
+        self.out.flush() catch {};
+    }
+
+    pub fn render(self: *TerminalRenderer, ev: Event) void {
+        switch (ev) {
+            .assistant_text => |text| {
+                self.out.writeAll(text) catch return;
+                if (text.len == 0 or text[text.len - 1] != '\n') {
+                    self.out.writeByte('\n') catch return;
+                }
+                self.out.flush() catch {};
+            },
+            .tool_start => |call| {
+                const args_preview = previewOneLine(call.arguments_json, 80);
+                self.styled(ansi_cyan, "[tool] ");
+                self.out.print("{s}", .{call.name}) catch return;
+                if (args_preview.len > 0) {
+                    if (self.use_color) self.out.writeAll(ansi_dim) catch return;
+                    self.out.print(" {s}", .{args_preview}) catch return;
+                    if (self.use_color) self.out.writeAll(ansi_reset) catch return;
+                }
+                self.out.writeByte('\n') catch return;
+                self.out.flush() catch {};
+            },
+            .tool_done => |done| {
+                if (done.is_error) {
+                    self.styled(ansi_red, "  -> err: ");
+                    self.out.print("{s}\n", .{previewOneLine(done.output, 120)}) catch return;
+                } else {
+                    self.styled(ansi_green, "  -> ok ");
+                    self.out.print("({d}B)\n", .{done.output.len}) catch return;
+                }
+                self.out.flush() catch {};
+            },
+            .turn_limit => |n| {
+                self.styled(ansi_yellow, "[limit] ");
+                self.out.print("reached max_steps={d}\n", .{n}) catch return;
+                self.out.flush() catch {};
+            },
+            .meter_update => |m| {
+                var fba_buf: [512]u8 = undefined;
+                var fba: std.heap.FixedBufferAllocator = .init(&fba_buf);
+                const line = m.format(fba.allocator()) catch return;
+                self.styled(ansi_dim, line);
+                self.out.writeByte('\n') catch return;
+                self.out.flush() catch {};
+            },
+        }
+    }
+
+    pub fn onEvent(ctx: ?*anyopaque, ev: Event) void {
+        const ptr = ctx orelse return;
+        const self: *TerminalRenderer = @ptrCast(@alignCast(ptr));
+        self.render(ev);
+    }
+};
+
+/// 交互式 bash 确认器：仅显式输入 y / yes（忽略大小写）才放行；
+/// 空回车、EOF、n/no 或任何读错误一律拒绝（fail-closed）。
+pub const PromptApprover = struct {
+    in: *Io.Reader,
+    out: *Io.Writer,
+    use_color: bool = false,
+
+    fn approveImpl(ctx: *anyopaque, command: []const u8) bool {
+        const self: *PromptApprover = @ptrCast(@alignCast(ctx));
+        if (self.use_color) self.out.writeAll(ansi_bold_yellow) catch return false;
+        self.out.writeAll("[bash?] ") catch return false;
+        if (self.use_color) self.out.writeAll(ansi_reset) catch return false;
+        self.out.print("{s}\nAllow command? [y/N] ", .{command}) catch return false;
+        self.out.flush() catch return false;
+
+        var line_buf: [512]u8 = undefined;
+        var fba: std.heap.FixedBufferAllocator = .init(&line_buf);
+        const raw = (readLineAlloc(fba.allocator(), self.in, 256) catch return false) orelse return false;
+        const ans = std.mem.trim(u8, raw, " \t\r");
+        return std.ascii.eqlIgnoreCase(ans, "y") or std.ascii.eqlIgnoreCase(ans, "yes");
+    }
+
+    pub fn approver(self: *PromptApprover) Approver {
+        return .{ .ctx = self, .approve_fn = approveImpl };
+    }
+};
+
+/// 把本轮 scratch Arena 里产生的 Message 深拷贝到长期 history Arena，
+/// 之后就可以放心 reset scratch Arena，不会留下悬垂切片。
+fn cloneMessage(dst: std.mem.Allocator, msg: Message) !Message {
+    const content = try dst.dupe(u8, msg.content);
+    const tool_call_id = if (msg.tool_call_id) |id| try dst.dupe(u8, id) else null;
+    const calls = if (msg.tool_calls.len > 0) blk: {
+        const out = try dst.alloc(ToolCall, msg.tool_calls.len);
+        for (msg.tool_calls, 0..) |tc, idx| {
+            out[idx] = .{
+                .id = try dst.dupe(u8, tc.id),
+                .name = try dst.dupe(u8, tc.name),
+                .arguments_json = try dst.dupe(u8, tc.arguments_json),
+            };
+        }
+        break :blk out;
+    } else &.{};
+    return .{
+        .role = msg.role,
+        .content = content,
+        .tool_calls = calls,
+        .tool_call_id = tool_call_id,
+    };
+}
+
+/// 分层 Arena REPL：
+/// - history_arena 只存放跨轮留存的 messages；
+/// - scratch_state 承载单轮输入、HTTP/SSE、工具输出，每轮结束 reset(.retain_capacity)。
+pub fn runRepl(
+    history_arena: std.mem.Allocator,
+    scratch_state: *std.heap.ArenaAllocator,
+    in: *Io.Reader,
+    renderer: *TerminalRenderer,
+    provider: Provider,
+    tools: []const Tool,
+    messages: *std.ArrayList(Message),
+    store: ?*SessionStore,
+    cfg: LoopConfig,
+) !void {
+    while (true) {
+        defer _ = scratch_state.reset(.retain_capacity);
+        const scratch = scratch_state.allocator();
+
+        renderer.printPrompt();
+        const raw = (try readLineAlloc(scratch, in, 64 * 1024)) orelse return;
+        const line = std.mem.trim(u8, raw, " \t\r");
+        if (line.len == 0) continue;
+        if (std.mem.eql(u8, line, "/quit") or
+            std.mem.eql(u8, line, "/exit") or
+            std.mem.eql(u8, line, "exit"))
+        {
+            return;
+        }
+
+        const start_len = messages.items.len;
+        const user_msg: Message = .{
+            .role = .user,
+            .content = try history_arena.dupe(u8, line),
+        };
+        try messages.append(history_arena, user_msg);
+
+        var turn_msgs: std.ArrayList(Message) = .empty;
+        try turn_msgs.appendSlice(scratch, messages.items);
+
+        _ = runAgentLoop(
+            scratch,
+            provider,
+            tools,
+            &turn_msgs,
+            cfg,
+            renderer,
+            TerminalRenderer.onEvent,
+        ) catch |err| {
+            // 失败时回滚未完成的 user 消息，避免留下没有回应的半截历史。
+            messages.shrinkRetainingCapacity(start_len);
+            renderer.printError(err);
+            continue;
+        };
+
+        const added = turn_msgs.items[start_len + 1 ..];
+        try messages.ensureUnusedCapacity(history_arena, added.len);
+        for (added) |m| {
+            messages.appendAssumeCapacity(try cloneMessage(history_arena, m));
+        }
+        if (store) |s| {
+            for (messages.items[start_len..]) |m| {
+                try s.appendMessage(scratch, m);
+            }
+        }
+    }
+}
+
+pub fn main(init: std.process.Init) !void {
+    const gpa = init.gpa;
+    const io = init.io;
+    const proc_arena = init.arena.allocator();
+
+    const raw_args = try init.minimal.args.toSlice(proc_arena);
+    var cfg = try parseCliArgs(raw_args[1..], init.environ_map);
+    if (cfg.base_url.len == 0 or cfg.model.len == 0) {
+        std.debug.print(
+            "usage: mini-pi [--session path] [--prompt-mode=full|minimal] [--model=...] [--base-url=...] [--no-color]\n" ++
+                "env:   OPENAI_BASE_URL, OPENAI_MODEL, OPENAI_API_KEY, NO_COLOR\n",
+            .{},
+        );
+        return error.MissingConfig;
+    }
+
+    const is_tty = Io.File.stdout().isTty(io) catch false;
+    const use_color = !cfg.no_color and shouldUseColor(is_tty, init.environ_map.get("NO_COLOR"));
+
+    var in_buf: [4096]u8 = undefined;
+    var out_buf: [4096]u8 = undefined;
+    var stdin_r = Io.File.stdin().readerStreaming(io, &in_buf);
+    var stdout_w = Io.File.stdout().writerStreaming(io, &out_buf);
+    defer stdout_w.interface.flush() catch {};
+
+    var renderer: TerminalRenderer = .{ .out = &stdout_w.interface, .use_color = use_color };
+    var prompt_approver: PromptApprover = .{
+        .in = &stdin_r.interface,
+        .out = &stdout_w.interface,
+        .use_color = use_color,
+    };
+
+    var history_state: std.heap.ArenaAllocator = .init(gpa);
+    defer history_state.deinit();
+    const history_arena = history_state.allocator();
+
+    var scratch_state: std.heap.ArenaAllocator = .init(gpa);
+    defer scratch_state.deinit();
+
+    var store_opt: ?SessionStore = null;
+    defer if (store_opt) |*s| s.close();
+
+    var messages: std.ArrayList(Message) = .empty;
+    if (cfg.session_path) |session_path| {
+        const s = try SessionStore.open(history_arena, io, Io.Dir.cwd(), session_path, .{});
+        store_opt = s;
+        messages = try store_opt.?.loadMessages(history_arena);
+    }
+    if (messages.items.len == 0) {
+        const sys = systemMessage(cfg.prompt_mode);
+        try messages.append(history_arena, sys);
+        if (store_opt) |*s| {
+            try s.appendMessage(scratch_state.allocator(), sys);
+            _ = scratch_state.reset(.retain_capacity);
+        }
+    }
+
+    var client: std.http.Client = .{ .allocator = gpa, .io = io };
+    defer client.deinit();
+    var openai: OpenAiProvider = .{
+        .client = &client,
+        .url = cfg.base_url,
+        .api_key = cfg.api_key,
+        .model = cfg.model,
+    };
+    var ws: WorkspaceTools = .{
+        .io = io,
+        .root = Io.Dir.cwd(),
+        .approver = prompt_approver.approver(),
+        .parent_environ = init.environ_map,
+    };
+    const tools = ws.asTools();
+    cfg.loop_cfg.io = io;
+
+    try runRepl(
+        history_arena,
+        &scratch_state,
+        &stdin_r.interface,
+        &renderer,
+        openai.provider(),
+        &tools,
+        &messages,
+        if (store_opt) |*s| s else null,
+        cfg.loop_cfg,
+    );
+}
+
+// ===========================================================================
 // 7. 测试
 // ===========================================================================
 
@@ -1891,4 +2275,172 @@ test "prompt modes: full vs minimal selection" {
     const msg = systemMessage(.full);
     try testing.expectEqual(Role.system, msg.role);
     try testing.expectEqualStrings(full_system_prompt, msg.content);
+}
+
+test "cli: parse args, env defaults, NO_COLOR and errors" {
+    const gpa = testing.allocator;
+    var env: std.process.Environ.Map = .init(gpa);
+    defer env.deinit();
+    try env.put("OPENAI_BASE_URL", "https://api.example.com/v1/chat/completions");
+    try env.put("OPENAI_API_KEY", "sk-test");
+    try env.put("OPENAI_MODEL", "demo-model");
+
+    const cfg = try parseCliArgs(&.{
+        "--session",
+        "chat.jsonl",
+        "--prompt-mode=minimal",
+        "--max-steps=8",
+        "--prompt-price=1.5",
+        "--no-color",
+    }, &env);
+    try testing.expectEqualStrings("https://api.example.com/v1/chat/completions", cfg.base_url);
+    try testing.expectEqualStrings("sk-test", cfg.api_key);
+    try testing.expectEqualStrings("demo-model", cfg.model);
+    try testing.expectEqualStrings("chat.jsonl", cfg.session_path.?);
+    try testing.expectEqual(PromptMode.minimal, cfg.prompt_mode);
+    try testing.expectEqual(@as(usize, 8), cfg.loop_cfg.max_steps);
+    try testing.expectApproxEqAbs(@as(f64, 1.5), cfg.loop_cfg.prompt_price_per_million, 1e-9);
+    try testing.expect(cfg.no_color);
+
+    try testing.expect(shouldUseColor(true, null));
+    try testing.expect(shouldUseColor(true, ""));
+    try testing.expect(!shouldUseColor(true, "1"));
+    try testing.expect(!shouldUseColor(false, null));
+
+    try testing.expectError(error.UnknownArg, parseCliArgs(&.{"--wat"}, &env));
+    try testing.expectError(error.MissingValue, parseCliArgs(&.{"--session"}, &env));
+    try testing.expectError(error.InvalidPromptMode, parseCliArgs(&.{"--prompt-mode=fast"}, &env));
+    try testing.expectError(error.InvalidNumber, parseCliArgs(&.{"--max-steps=0"}, &env));
+}
+
+test "cli: PromptApprover accepts y/yes and denies default/empty/eof" {
+    const cases = [_]struct { input: []const u8, expected: bool }{
+        .{ .input = "y\n", .expected = true },
+        .{ .input = "YES\r\n", .expected = true },
+        .{ .input = "  yes  \n", .expected = true },
+        .{ .input = "n\n", .expected = false },
+        .{ .input = "\n", .expected = false },
+        .{ .input = "", .expected = false },
+    };
+    for (cases) |c| {
+        var in_r = Io.Reader.fixed(c.input);
+        var out_aw: Io.Writer.Allocating = .init(testing.allocator);
+        defer out_aw.deinit();
+        var pa: PromptApprover = .{
+            .in = &in_r,
+            .out = &out_aw.writer,
+            .use_color = false,
+        };
+        try testing.expectEqual(c.expected, pa.approver().approve("echo hi"));
+        try testing.expect(std.mem.find(u8, out_aw.written(), "[bash?] echo hi") != null);
+        try testing.expect(std.mem.find(u8, out_aw.written(), "[y/N]") != null);
+    }
+}
+
+test "cli: TerminalRenderer plain vs ANSI color output" {
+    const call: ToolCall = .{
+        .id = "c1",
+        .name = "read",
+        .arguments_json = "{\"path\":\"a.zig\"}",
+    };
+    var meter: Meter = .{};
+    meter.recordTurn(.{ .prompt_tokens = 120, .completion_tokens = 30 }, 1);
+    meter.elapsed_ms = 500;
+
+    // Plain mode: zero escape sequences
+    {
+        var aw: Io.Writer.Allocating = .init(testing.allocator);
+        defer aw.deinit();
+        var r: TerminalRenderer = .{ .out = &aw.writer, .use_color = false };
+        r.render(.{ .tool_start = call });
+        r.render(.{ .tool_done = .{ .id = "c1", .output = "hello", .is_error = false } });
+        r.render(.{ .assistant_text = "done" });
+        r.render(.{ .meter_update = meter });
+        const out = aw.written();
+        try testing.expect(std.mem.find(u8, out, "\x1b[") == null);
+        try testing.expect(std.mem.find(u8, out, "[tool] read {\"path\":\"a.zig\"}") != null);
+        try testing.expect(std.mem.find(u8, out, "-> ok (5B)") != null);
+        try testing.expect(std.mem.find(u8, out, "done\n") != null);
+        try testing.expect(std.mem.find(u8, out, "[meter] turns=1 tools=1") != null);
+    }
+
+    // Color mode: includes ANSI escapes
+    {
+        var aw: Io.Writer.Allocating = .init(testing.allocator);
+        defer aw.deinit();
+        var r: TerminalRenderer = .{ .out = &aw.writer, .use_color = true };
+        r.render(.{ .tool_done = .{ .id = "c1", .output = "boom\nsecond", .is_error = true } });
+        const out = aw.written();
+        try testing.expect(std.mem.find(u8, out, ansi_red) != null);
+        try testing.expect(std.mem.find(u8, out, "boom") != null);
+        try testing.expect(std.mem.find(u8, out, "second") == null);
+    }
+}
+
+test "cli: runRepl multi-turn, scratch arena reset, session persist and /quit" {
+    const gpa = testing.allocator;
+    const io = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    var history_state: std.heap.ArenaAllocator = .init(gpa);
+    defer history_state.deinit();
+    const history_arena = history_state.allocator();
+
+    var scratch_state: std.heap.ArenaAllocator = .init(gpa);
+    defer scratch_state.deinit();
+
+    var store = try SessionStore.open(history_arena, io, tmp.dir, "repl.jsonl", .{});
+    defer store.close();
+
+    const Mock = struct {
+        step: usize = 0,
+        fn complete(ctx: *anyopaque, a: std.mem.Allocator, msgs: []const Message, _: []const Tool) !AssistantTurn {
+            const self: *@This() = @ptrCast(@alignCast(ctx));
+            defer self.step += 1;
+            const last = msgs[msgs.len - 1];
+            if (self.step == 0) {
+                return .{
+                    .content = try a.print("echo:{s}", .{last.content}),
+                    .usage = .{ .prompt_tokens = 10, .completion_tokens = 5 },
+                };
+            }
+            // 第 2 轮检查上一轮的 assistant 回复在 scratch reset 后仍然完好无损。
+            try testing.expectEqualStrings("echo:first", msgs[2].content);
+            return .{ .content = try a.dupe(u8, "second-ok") };
+        }
+    };
+    var mock: Mock = .{};
+    var messages: std.ArrayList(Message) = .empty;
+    const sys = systemMessage(.minimal);
+    try messages.append(history_arena, sys);
+    try store.appendMessage(scratch_state.allocator(), sys);
+    _ = scratch_state.reset(.retain_capacity);
+
+    var in_r = Io.Reader.fixed("\nfirst\nsecond\n/quit\n");
+    var out_aw: Io.Writer.Allocating = .init(gpa);
+    defer out_aw.deinit();
+    var renderer: TerminalRenderer = .{ .out = &out_aw.writer, .use_color = false };
+
+    try runRepl(
+        history_arena,
+        &scratch_state,
+        &in_r,
+        &renderer,
+        .{ .ctx = &mock, .complete_fn = Mock.complete },
+        &.{},
+        &messages,
+        &store,
+        .{ .io = io },
+    );
+
+    // system + 2 * (user + assistant) = 5 条
+    try testing.expectEqual(@as(usize, 5), messages.items.len);
+    try testing.expectEqualStrings("echo:first", messages.items[2].content);
+    try testing.expectEqualStrings("second-ok", messages.items[4].content);
+
+    var loaded = try store.loadMessages(history_arena);
+    defer loaded.deinit(history_arena);
+    try testing.expectEqual(@as(usize, 5), loaded.items.len);
+    try testing.expectEqualStrings("second-ok", loaded.items[4].content);
 }

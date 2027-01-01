@@ -87,9 +87,8 @@ if (parsed.truncated_tail) {
 
 到这里骨架是真的能跑、能测、边界说清的了。要变成每天顺手使用的 CLI，按顺序加薄壳：
 
-1. **薄 CLI 入口**：读 `OPENAI_BASE_URL` / `OPENAI_API_KEY` / `OPENAI_MODEL`，打开 `--session` 文件回放+追加，`Event` 接终端实时打印，bash 的 approver 接 `[y/N]` 确认（**这一步不是可选的**，没有确认的 bash 不要上线）；
+1. **薄 CLI 入口 + 分层 Arena**：已在 [Mini-Pi（四）：交互式 CLI 与轻量 ANSI 渲染](/projects/mini-pi-cli/) 实现（参数/环境解析、`TTY`/`NO_COLOR` ANSI 输出、`[y/N]` 确认器与双 Arena REPL）；
 2. **HTTP 超时与重试**：当前客户端没有请求超时，上游挂起 agent 就挂起，日常用之前先补；
-3. **上下文窗口裁剪**：保留 `system` + 最近 N 轮，或用 JSONL 记一条 compaction 摘要；
-4. **arena 按轮重置**：长会话里 arena 只涨不放，CLI 层应按轮次换 arena 或给消息做所有权管理。
+3. **上下文窗口裁剪**：保留 `system` + 最近 N 轮，或用 JSONL 记一条 compaction 摘要。
 
 至此，从 `syntax` → `stdlib` → `advanced` → `minigrep` / `tcp-echo` / HTTP 服务器 → Mini-Pi 的实战闭环收官。比代码本身更值钱的一条原则是：**文档和宣称不许跑在实现前面**——「沙箱」「抗崩溃」「已实测」每个词都要有测试或代码撑着，撑不住就改词或补代码。

@@ -5,17 +5,18 @@
 .layout = "doc.shtml",
 ---
 
-> 本系列分三篇构建一个极简 Coding Agent Harness —— **Mini-Pi**（1 套 OpenAI-compatible SSE 协议 + 4 个核心工具 + JSONL 会话）。完整可编译实现见仓库 `examples/src/mini_pi.zig`。
+> 本系列分四篇构建一个极简 Coding Agent Harness —— **Mini-Pi**（1 套 OpenAI-compatible SSE 协议 + 4 个核心工具 + JSONL 会话 + 轻量交互 CLI）。完整可编译实现见仓库 `examples/src/mini_pi.zig`。
 
 # [1. 系列路线与为什么选 `pi` 风格？]($heading.id("series"))
 
 市面上的 Agent 框架动辄几十层抽象，反而把本质掩盖了。`pi` 证明了一件事：**一个好用的 Coding Agent 核心其实小得惊人**——就是「消息列表 + LLM 流式调用 + 4 个文件/命令工具 + append-only 会话日志」。
 
-这正好和 ZNotes 一直贯彻的解耦原则严丝合缝，我们拆成三篇：
+这正好和 ZNotes 一直贯彻的解耦原则严丝合缝，我们拆成四篇：
 
 1. **本篇（core）**：数据模型、类型擦除 `Tool` / `Provider` 接口、有界 `runAgentLoop`、用内存 Mock 零 API Key 跑通多轮 tool call；
 2. **[第二篇（sse + tools）](/projects/mini-pi-sse/)**：接上 `std.http.Client` 与 SSE 流式分片解析，以及 `read` / `write` / `edit` 路径沙箱工具和必须经确认才执行的 `bash`；
-3. **[第三篇（session + 收官）](/projects/mini-pi-session/)**：JSONL 会话持久化与尾行容错，并起一个本地 Mock SSE `std.http.Server` 跑通完整端到端闭环。
+3. **[第三篇（session）](/projects/mini-pi-session/)**：JSONL 会话持久化与尾行容错，并起一个本地 Mock SSE `std.http.Server` 跑通完整端到端闭环；
+4. **[第四篇（cli 外壳）](/projects/mini-pi-cli/)**：交互式 `main(init)`、TTY/`NO_COLOR` 自适应 ANSI 渲染器、`[y/N]` `bash` 确认器与双 Arena REPL。
 
 # [2. 发送一条 prompt 后，发生了什么？]($heading.id("flow"))
 
