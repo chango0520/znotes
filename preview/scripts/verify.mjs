@@ -55,6 +55,24 @@ try{
       await toc.locator('.dropdown a').filter({hasText:'变量、特殊类型'}).first().tap();
       await toc.locator('.dropdown').waitFor({state:'hidden'});
       await page.screenshot({path:`shots/${width}-code.png`,animations:'disabled'});
+      // Exercise both glass layers from inside the article, not only at scrollY=0.
+      const y=await page.evaluate(()=>scrollY);
+      assert(y>0);
+      await toc.locator('summary').tap();
+      await page.screenshot({path:`shots/${width}-glass-toc.png`,animations:'disabled'});
+      const veil=await toc.locator('nav').evaluate(el=>getComputedStyle(el,'::before').backdropFilter);
+      assert.match(veil,/blur/);
+      await page.touchscreen.tap(width/2,page.viewportSize().height-12);
+      await toc.locator('.dropdown').waitFor({state:'hidden'});
+      assert.equal(await page.evaluate(()=>scrollY),y);
+      await page.locator(search).tap();
+      const dialog=page.locator('site-search dialog');
+      await dialog.locator('input').first().waitFor();
+      await page.screenshot({path:`shots/${width}-glass-search.png`,animations:'disabled'});
+      assert.match(await dialog.evaluate(el=>getComputedStyle(el,'::backdrop').backdropFilter),/blur/);
+      await page.touchscreen.tap(width/2,page.viewportSize().height-12);
+      await dialog.waitFor({state:'hidden'});
+      assert.equal(await page.evaluate(()=>scrollY),y);
       await page.locator('.sl-menu-button').tap();
       await page.locator('#starlight__sidebar:popover-open').waitFor();
       await page.keyboard.press('Escape');
@@ -78,6 +96,7 @@ try{
    await page.waitForTimeout(650);
    await page.locator('dialog a[href*="/znotes/preview/"]').first().waitFor({timeout:5000});
   }
+  await page.screenshot({path:`shots/${width}-glass-results.png`,animations:'disabled'});
   assert.deepEqual(errors,[]);
   await page.close();
  }

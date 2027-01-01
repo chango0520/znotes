@@ -158,3 +158,59 @@ site-search button[data-open-modal]{box-shadow:none;border:1px solid var(--line)
   mobile-starlight-toc details[open] .dropdown { --enter: translateY(-10px) scale(.98); transform-origin: top right; animation: notes-panel 190ms cubic-bezier(.2,.75,.25,1) }
   @keyframes notes-panel { from { opacity: 0; transform: var(--enter) } to { opacity: 1; transform: none } }
 }
+
+/* Frost only the page behind the controls, never the text in the panel. */
+:root, site-search dialog::backdrop {
+  --veil: rgb(5 7 12 / 43%);
+  --frost: blur(8px) saturate(120%);
+}
+:root[data-theme=light], :root[data-theme=light] site-search dialog::backdrop {
+  --veil: rgb(45 51 65 / 16%);
+}
+site-search dialog::backdrop, mobile-starlight-toc nav::before {
+  background: var(--veil);
+  -webkit-backdrop-filter: var(--frost);
+  backdrop-filter: var(--frost);
+}
+site-search dialog, mobile-starlight-toc .dropdown {
+  border: 1px solid color-mix(in srgb, var(--sl-color-white) 14%, transparent);
+  border-radius: 1rem;
+  background: color-mix(in srgb, var(--tint) 94%, transparent);
+  box-shadow: 0 12px 44px rgb(0 0 0 / 18%), inset 0 1px rgb(255 255 255 / 7%);
+}
+@media (width < 50rem) {
+  /* Leave part of the blurred document visible, even with long search results. */
+  site-search dialog {
+    margin: max(1rem, 6dvh) auto auto;
+    width: calc(100% - 1.25rem); height: fit-content; max-height: 78dvh;
+  }
+  site-search .dialog-frame { padding: .85rem; overscroll-behavior: contain }
+  site-search input.pagefind-ui__search-input { font-size: 1rem }
+}
+@media (width < 72rem) {
+  /* Outside taps target nav (not details), so Starlight closes the picker. */
+  mobile-starlight-toc nav::before {
+    content: ''; position: fixed; inset: 0; z-index: -1;
+    opacity: 0; visibility: hidden; pointer-events: none; touch-action: none;
+  }
+  mobile-starlight-toc nav:has(details[open])::before {
+    opacity: 1; visibility: visible; pointer-events: auto;
+  }
+  body:has(mobile-starlight-toc details[open]) { overflow: hidden }
+  @media (prefers-reduced-motion: no-preference) {
+    mobile-starlight-toc nav::before { transition: opacity 160ms ease, visibility 160ms }
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  site-search dialog::backdrop {
+    opacity: 0; transition: opacity 180ms ease, display 180ms allow-discrete, overlay 180ms allow-discrete;
+  }
+  site-search dialog[open]::backdrop { opacity: 1 }
+  @starting-style { site-search dialog[open]::backdrop { opacity: 0 } }
+}
+@media (prefers-reduced-transparency: reduce) {
+  site-search dialog::backdrop, mobile-starlight-toc nav::before {
+    -webkit-backdrop-filter: none; backdrop-filter: none; background: rgb(0 0 0 / 50%);
+  }
+  site-search dialog, mobile-starlight-toc .dropdown { background: var(--tint) }
+}
