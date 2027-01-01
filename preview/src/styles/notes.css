@@ -69,6 +69,36 @@ site-search button[data-open-modal]{box-shadow:none;border:1px solid var(--line)
 .sl-markdown-content :is(td,th){padding:.7rem .85rem;border-color:var(--line);min-width:8rem}.sl-markdown-content th{background:var(--tint)}
 .sl-markdown-content table code{white-space:nowrap}.sl-markdown-content pre{max-width:100%;overflow:auto;overflow-wrap:normal}
 .sl-markdown-content .expressive-code{margin-block:1.35rem}
+/* Compact prev/next navigation cards (Starlight defaults to oversized 24px titles). */
+.pagination-links a{padding:.75rem .95rem;border-radius:12px;gap:.35rem}
+.pagination-links .link-title{font-size:1rem;font-weight:600;line-height:1.4}
+.pagination-links a>span{font-size:.75rem}
+.pagination-links svg{width:1.1rem;height:1.1rem}
+@media(max-width:50rem){
+ .pagination-links{gap:.6rem}
+ .pagination-links a{padding:.68rem .85rem}
+ .pagination-links .link-title{font-size:.96rem}
+}
+/* Search highlights & compact result typography (Starlight makes <mark> transparent by default). */
+#starlight__search mark{
+  padding:0 .16em;
+  border-radius:.22rem;
+  background:color-mix(in srgb,var(--brand) 32%,transparent);
+  color:var(--sl-color-white);
+  font-weight:650;
+}
+:root[data-theme=light] #starlight__search mark{
+  background:color-mix(in srgb,var(--brand) 36%,transparent);
+  color:#161619;
+}
+#starlight__search{
+  --sl-search-result-pad-block:.6rem;
+}
+#starlight__search .pagefind-ui__message{font-size:.82rem;color:var(--muted);padding:.65rem 0 .45rem}
+#starlight__search .pagefind-ui__result-inner>.pagefind-ui__result-title .pagefind-ui__result-link{font-size:.98rem;line-height:1.45}
+#starlight__search .pagefind-ui__result-nested .pagefind-ui__result-link{font-size:.89rem;line-height:1.42}
+#starlight__search .pagefind-ui__result-excerpt{font-size:.82rem;line-height:1.55;color:var(--sl-color-gray-2);min-width:0}
+#starlight__search .pagefind-ui__results-area{margin-top:.4rem}
 @media(max-width:50rem){
  .lead{position:relative;display:block;padding:1.6rem 0 2.3rem}.pitch{position:relative;z-index:1}.wide{display:none}.pitch p{font-size:1.0625rem}.pitch h1{font-size:clamp(2.25rem,8vw,3rem)}
  .stack-art{position:absolute;right:0;width:clamp(7.3rem,32vw,13rem);top:.2rem;z-index:0}

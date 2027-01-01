@@ -206,7 +206,19 @@ try {
         await page.waitForTimeout(650);
         await page.locator(`dialog a[href*="${base}"]`).first().waitFor({ timeout: 5000 });
       }
+      // Verify search keyword <mark> has a visible non-transparent highlight background
+      const markBg = await page.locator('#starlight__search mark').first().evaluate((el) => getComputedStyle(el).backgroundColor);
+      assert(markBg && markBg !== 'rgba(0, 0, 0, 0)' && markBg !== 'transparent', `Search <mark> highlight missing background: ${markBg}`);
       await page.screenshot({ path: `shots/${width}-glass-results.png`, animations: 'disabled' });
+      await page.keyboard.press('Escape');
+      await page.locator('site-search dialog').waitFor({ state: 'hidden' });
+    }
+
+    // Check compact prev/next pagination card title font size on mobile
+    if (isPhone) {
+      await page.goto(url + 'stdlib/');
+      const pagSize = await page.locator('.pagination-links .link-title').first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+      assert(pagSize <= 18, `Pagination title too large at ${width}px: ${pagSize}px`);
     }
 
     // Sweep EVERY migrated article & section at 360px and 1440px for reachability, unique H1, and no overflow
