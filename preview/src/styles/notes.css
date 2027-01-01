@@ -61,10 +61,100 @@ site-search button[data-open-modal]{box-shadow:none;border:1px solid var(--line)
 .sl-markdown-content table code{white-space:nowrap}.sl-markdown-content pre{max-width:100%;overflow:auto;overflow-wrap:normal}
 .sl-markdown-content .expressive-code{margin-block:1.35rem}
 @media(max-width:50rem){
- .lead{position:relative;display:block;padding:1.6rem 0 2.3rem}.pitch{position:relative;z-index:1}.wide{display:none}.pitch p{font-size:.96rem}.pitch h1{font-size:clamp(2.25rem,8vw,3rem)}
+ .lead{position:relative;display:block;padding:1.6rem 0 2.3rem}.pitch{position:relative;z-index:1}.wide{display:none}.pitch p{font-size:1.0625rem}.pitch h1{font-size:clamp(2.25rem,8vw,3rem)}
  .stack-art{position:absolute;right:0;width:clamp(7.3rem,32vw,13rem);top:.2rem;z-index:0}
  .choices{grid-template-columns:1fr;gap:.72rem}.choices a{padding:1rem 1.1rem}.choices h3{margin:.55rem 0 .22rem}.foot{font-size:.69rem;gap:.7rem}.landing{padding-inline:.15rem}
  .command code{order:3;width:100%}.tools{gap:.5rem .75rem}.tools a,.intro button{min-height:2rem;display:inline-flex;align-items:center}
- [data-has-hero] .right-group{display:flex;gap:.2rem}[data-has-hero] .social-icons{display:none}[data-has-hero] .header .header{gap:.3rem}[data-has-hero] .title-wrapper{margin-right:auto}
+ [data-has-hero] .right-group{display:flex;gap:0}[data-has-hero] .social-icons{display:none}[data-has-hero] .header .header{gap:.75rem}[data-has-hero] .title-wrapper{margin-right:auto}
 }
 @media(max-width:23rem){.stack-art{display:none}.brand small{display:none}.actions a{padding:.65rem .8rem}}
+
+/* Phone: make the native section picker part of the single toolbar. */
+@media (width < 50rem) {
+  :root {
+    --sl-nav-height: 3.5rem;
+    --sl-nav-pad-y: .5rem;
+    --sl-nav-gap: .5rem;
+    --sl-menu-button-size: 2.5rem;
+    --sl-mobile-toc-height: 0px;
+    --toc-trigger: 3.75rem;
+  }
+  header.header site-search button[data-open-modal], .sl-menu-button {
+    width: 2.5rem; height: 2.5rem; padding: 0; justify-content: center; align-items: center;
+    color: var(--sl-color-white); background: var(--sl-color-bg); border: 1px solid var(--line);
+    border-radius: 10px; box-shadow: none;
+  }
+  .sl-menu-button svg { width: 1.25rem; height: 1.25rem }
+  .sl-menu-button:has(~ :popover-open) { background: var(--sl-color-accent-low); color: var(--sl-color-text-accent) }
+  header.header starlight-theme-select label { height: 2.5rem; border: 1px solid var(--line); border-radius: 10px }
+  header.header starlight-theme-select select {
+    margin: 0; width: 6rem; height: 100%; padding: 0 1.55rem 0 1.85rem; font-size: .96rem;
+    border-radius: inherit; outline-offset: 2px;
+  }
+  header.header starlight-theme-select .label-icon { inset-inline-start: .55rem }
+  header.header starlight-theme-select .caret { inset-inline-end: .28rem }
+  :root[data-has-sidebar][data-has-toc] header.header {
+    padding-inline-end: calc(var(--sl-nav-pad-x) + var(--sl-menu-button-size) + 2 * var(--sl-nav-gap) + var(--toc-trigger));
+  }
+  mobile-starlight-toc nav {
+    z-index: calc(var(--sl-z-index-navbar) + 1); border: 0; background: transparent;
+    inset: calc((var(--sl-nav-height) - 2.5rem) / 2) calc(var(--sl-nav-pad-x) + var(--sl-menu-button-size) + var(--sl-nav-gap)) auto auto;
+    width: var(--toc-trigger);
+  }
+  mobile-starlight-toc summary { height: 2.5rem; padding: 0; border: none; border-radius: 10px }
+  mobile-starlight-toc .display-current { display: none }
+  mobile-starlight-toc summary .toggle {
+    font-size: 0; width: 100%; height: 100%; padding: 0; gap: 2px; justify-content: center;
+    border-color: var(--line); border-radius: inherit; color: var(--sl-color-white);
+  }
+  mobile-starlight-toc .toggle::before { content: '目录'; font-size: .9rem }
+  mobile-starlight-toc .toggle .caret { transform: rotate(90deg); font-size: .8rem }
+  mobile-starlight-toc details[open] .toggle .caret { transform: rotate(270deg) }
+  mobile-starlight-toc .dropdown {
+    position: fixed; inset: calc(var(--sl-nav-height) + .35rem) .65rem auto auto;
+    width: min(25rem, 100vw - 1.3rem); padding: .4rem; max-height: min(70dvh, 32rem);
+    border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--sl-shadow-lg);
+  }
+  mobile-starlight-toc .dropdown a { font-size: 1rem; line-height: 1.45; padding-block: .55rem; border-radius: .5rem }
+  mobile-starlight-toc .dropdown a[aria-current=true] { background: var(--sl-color-accent-low) }
+  .sl-markdown-content, .intro p { font-size: 1.0625rem; line-height: 1.78 }
+  .choices p, .sl-markdown-content blockquote, .sl-markdown-content table, .sidebar-content a { font-size: 1rem }
+  .choices h3 { font-size: 1.17rem }
+  .sl-markdown-content .expressive-code { margin-block: 1rem }
+  .sl-markdown-content :is(h2,h3), .main-pane h1 { text-wrap: balance }
+  /* Reserve the upper edge for copy instead of placing it over the first line. */
+  .sl-markdown-content .expressive-code .frame:not(.has-title,.is-terminal):has(.copy) > pre { padding-block-start: 2.25rem }
+  .expressive-code .frame:not(.has-title,.is-terminal):has(> pre[data-language=zig]):has(.copy)::before {
+    content: 'ZIG'; position: absolute; top: .55rem; left: var(--ec-codePadInl);
+    font: 600 .69rem/1.5 var(--sl-font-mono); letter-spacing: .08em; color: var(--muted); pointer-events: none;
+  }
+  .expressive-code .frame:is(.has-title,.is-terminal) .header { min-height: 2.25rem; padding-inline-end: 2.75rem }
+  .expressive-code .frame .copy { inset-block-start: 0; inset-inline-end: .15rem }
+  .expressive-code .frame .copy button { width: 2.25rem; height: 2.25rem; opacity: 1; border-radius: .5rem; background: transparent }
+  .expressive-code .frame .copy button::after { margin: .625rem; mask-size: contain }
+  .expressive-code .frame .copy button::before { border: 0 }
+  .expressive-code .frame .copy button:not(:active) div { opacity: 0 }
+}
+@media (width < 25rem) { [data-has-sidebar] .brand small { display: none } }
+@media (width < 22rem) { :root { --sl-nav-pad-x: .6rem; --sl-nav-gap: .375rem } }
+
+/* Keep dialog, popover and details behaviour native, including Escape and focus. */
+@media (prefers-reduced-motion: no-preference) {
+  site-search dialog { --enter: translateY(-14px) scale(.985); --duration: 180ms; transform-origin: top center }
+  #starlight__sidebar[popover] { --enter: translateX(2rem); --duration: 215ms }
+  site-search dialog, #starlight__sidebar[popover] {
+    opacity: 0; transform: var(--enter);
+    transition: opacity var(--duration) ease, transform var(--duration) cubic-bezier(.2,.75,.25,1),
+      display var(--duration) allow-discrete, overlay var(--duration) allow-discrete;
+  }
+  site-search dialog[open], #starlight__sidebar[popover]:popover-open { opacity: 1; transform: none }
+  @starting-style {
+    site-search dialog[open], #starlight__sidebar[popover]:popover-open { opacity: 0; transform: var(--enter) }
+  }
+  @supports not (transition-behavior: allow-discrete) {
+    site-search dialog[open], #starlight__sidebar[popover]:popover-open { animation: notes-panel var(--duration) ease-out }
+  }
+  mobile-starlight-toc .caret { transition: transform 175ms ease }
+  mobile-starlight-toc details[open] .dropdown { --enter: translateY(-10px) scale(.98); transform-origin: top right; animation: notes-panel 190ms cubic-bezier(.2,.75,.25,1) }
+  @keyframes notes-panel { from { opacity: 0; transform: var(--enter) } to { opacity: 1; transform: none } }
+}
