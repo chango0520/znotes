@@ -1,0 +1,25 @@
+---
+import Stack from './Stack.astro';
+import {notes,base} from '../guide.mjs';
+import {readFileSync} from 'node:fs';
+const zig=readFileSync('../zine.ziggy','utf8').match(/\.zig_version\s*=\s*"([^"]+)"/)[1];
+---
+<div class="landing">
+  <section class="lead">
+    <div class="pitch">
+      <div class="eyebrow"><i></i>ZIG {zig} <span>/</span> 中文开发手册</div>
+      <h1 id="_top">写好 <em>Zig</em>，<br/>从理解它开始。</h1>
+      <p>查一段语法，弄懂一次分配，再动手写一个 Agent。<br class="wide" />每篇都能找到对应的 Zig 源码和测试命令。</p>
+      <div class="actions"><a href={base+'stdlib/allocators/'}>开始阅读 <span>→</span></a><a href={base+'syntax/'}>语法速查</a></div>
+    </div>
+    <Stack />
+  </section>
+  <section class="shelf" aria-label="试读文章">
+    <div class="shelf-head"><h2>精选试读</h2><a href="/znotes/">全部 29 篇 · 正式站 ↗</a></div>
+    <div class="choices">{notes.map((n,i)=><a href={base+n.slug+'/'}>
+       <div class="line"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d={n.icon}/></svg><small>0{i+1} / {n.category}</small><span>→</span></div>
+       <h3>{n.label}</h3><p>{n.blurb}</p>
+    </a>)}</div>
+  </section>
+  <footer class="foot"><span>ZNotes <span>/</span> Phase 1</span><a href={base+'llms.txt'}>llms.txt ↗</a><a href="/znotes/">回到原站 ↗</a></footer>
+</div>
