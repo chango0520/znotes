@@ -1,6 +1,6 @@
 ---
 .title = "标准库实战",
-.description = "按学习顺序拆解 Zig 标准库：错误与日志、分配器、std.Io、容器、std.mem、std.fmt、std.json、文件系统、配置管理、测试、并发与经典数据结构。",
+.description = "按学习顺序拆解 Zig 标准库：错误与日志、分配器、std.Io、容器、std.mem、std.fmt、std.json、文件系统、配置管理、std.process、std.Io.net、std.http.Client、测试、并发与经典数据结构。",
 .date = .date("2026-12-24T19:30:00"),
 .layout = "section.shtml",
 ---

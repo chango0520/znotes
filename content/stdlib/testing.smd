@@ -1,7 +1,7 @@
 ---
 .title = "测试进阶：表驱动、临时目录、内存流与分配失败",
 .description = "把 zig test 用到位：断言组合、表驱动测试、tmpDir、自定义内存流，以及用 FailingAllocator 验证 OOM 路径。",
-.date = .date("2026-12-24T18:50:00"),
+.date = .date("2026-12-24T18:47:00"),
 .layout = "doc.shtml",
 ---
 

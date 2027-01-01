@@ -21,12 +21,15 @@ zig test src/containers.zig    # 单个示例
 | `src/errors_logging.zig` | `content/stdlib/errors-logging.smd` | ✅ |
 | `src/allocators.zig` | `content/stdlib/allocators.smd` | ✅ |
 | `src/io.zig` | `content/stdlib/io.smd` | ✅ |
-| `src/containers.zig` | `content/stdlib/containers.smd` | ⏳ 待 CI 验证 |
-| `src/mem.zig` | `content/stdlib/mem.smd` | ⏳ 待 CI 验证 |
-| `src/fmt.zig` | `content/stdlib/fmt.smd` | ⏳ 待 CI 验证 |
-| `src/json.zig` | `content/stdlib/json.smd` | ⏳ 待 CI 验证 |
-| `src/fs.zig` | `content/stdlib/fs.smd` | ⏳ 待 CI 验证 |
-| `src/config.zig` | `content/stdlib/config.smd` | ⏳ 待 CI 验证 |
+| `src/containers.zig` | `content/stdlib/containers.smd` | ✅ |
+| `src/mem.zig` | `content/stdlib/mem.smd` | ✅ |
+| `src/fmt.zig` | `content/stdlib/fmt.smd` | ✅ |
+| `src/json.zig` | `content/stdlib/json.smd` | ✅ |
+| `src/fs.zig` | `content/stdlib/fs.smd` | ✅ |
+| `src/config.zig` | `content/stdlib/config.smd` | ✅ |
+| `src/process.zig` | `content/stdlib/process.smd` | ⏳ 待 CI 验证 |
+| `src/net.zig` | `content/stdlib/net.smd` | ⏳ 待 CI 验证 |
+| `src/http_client.zig` | `content/stdlib/http-client.smd` | ⏳ 待 CI 验证 |
 | `src/testing.zig` | `content/stdlib/testing.smd` | ✅ |
 | `src/concurrency.zig` | `content/stdlib/concurrency.smd` | ✅ |
 | `src/data_structures.zig` | `content/stdlib/data-structures.smd` | ✅ |
