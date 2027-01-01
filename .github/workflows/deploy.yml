@@ -15,7 +15,35 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Phase 1 only. Keep the tested preview pinned and isolated from the Zine source.
+  preview:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 4fe715889d7fcd69fa9aab5894dec45d8f4fd8a5
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build the three-page Starlight preview
+        working-directory: preview
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          test -s dist/index.html && test -s dist/llms.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: starlight-static
+          path: preview/dist/
+          if-no-files-found: error
+          retention-days: 1
+
   deploy:
+    needs: preview
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -34,6 +62,11 @@ jobs:
         uses: kristoff-it/setup-zine@v2
       - name: Build
         run: zine release
+      - name: Add preview without replacing Zine pages
+        uses: actions/download-artifact@v4
+        with:
+          name: starlight-static
+          path: public/preview/
       - name: Setup Pages
         uses: actions/configure-pages@v5
       - name: Upload artifact
