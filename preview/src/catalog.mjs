@@ -1,9 +1,4 @@
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import path from 'node:path';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const siteConfig = JSON.parse(readFileSync(path.join(__dirname, '../site.config.json'), 'utf8'));
+import siteConfig from '../site.config.json' with { type: 'json' };
 
 export const site = siteConfig.site;
 export const base = siteConfig.base;
