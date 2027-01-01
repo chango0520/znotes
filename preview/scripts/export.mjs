@@ -7,8 +7,8 @@ import {
   base,
   isPreview,
   sectionPages,
-  sections,
   site,
+  taskGroups,
   withBase,
   zigVersion,
 } from '../src/catalog.mjs';
@@ -34,18 +34,10 @@ function exportMarkdownAndIndex() {
     '',
   ];
 
-  // Export core + section-grouped reading order
-  const groups = [
-    { label: '语言速查', items: articles.filter((a) => a.section === 'core') },
-    ...sections.map((s) => ({
-      label: s.label,
-      items: articles.filter((a) => a.section === s.id),
-    })),
-  ];
-
-  for (const group of groups) {
+  for (const group of taskGroups) {
+    const items = articles.filter((a) => a.taskGroup === group.id);
     indexLines.push(`## ${group.label}`, '');
-    for (const article of group.items) {
+    for (const article of items) {
       const srcPath = path.join(docsDir, `${article.slug}.md`);
       const raw = readFileSync(srcPath, 'utf8');
       const { data, body } = parseFrontmatter(raw);
@@ -58,7 +50,11 @@ function exportMarkdownAndIndex() {
       mkdirSync(path.dirname(outPath), { recursive: true });
       writeFileSync(outPath, exported, 'utf8');
 
-      indexLines.push(`- [${article.label}](${site}${withBase(`${article.slug}.md`)}): ${article.blurb}`);
+      // Keep compatibility overview pages accessible as .md, omit duplicates from llms.txt index.
+      if (!article.isCompatOverview) {
+        const prefix = article.subGroup === 'mini-pi' ? 'Mini-Pi ' : '';
+        indexLines.push(`- [${prefix}${article.label}](${site}${withBase(`${article.slug}.md`)}): ${article.blurb}`);
+      }
     }
     indexLines.push('');
   }

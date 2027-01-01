@@ -5,7 +5,7 @@ description: "拆解 kristoff-it/zine v0.14.1 的三个高频工程写法：enum
 
 > 源码来自 **[Zine](https://github.com/kristoff-it/zine) `v0.14.1`**（`src/table.zig`、`src/StringTable.zig`、`src/PathTable.zig`、`src/worker.zig`、`src/channel.zig`），该版本当时使用 Zig 0.16 API；适配当前版本的完整示例见 `examples/src/zine_patterns.zig`。
 
-你正在看的 ZNotes 就是用 Zine 生成的。比起一上来啃 `TigerBeetle` 几十万行代码，Zine 的源码短小、务实、地道，特别适合作为第一篇 Zig 开源项目导读。它最值得抄回自己项目的三个模式分别是：**驻留表句柄化**、**`packed struct` 组合键**、**`tagged union` + Arena 复用**。
+ZNotes 在迁移到 Astro Starlight 之前曾使用 Zine `v0.14.1` 构建。比起一上来啃 `TigerBeetle` 几十万行代码，Zine 的源码短小、务实、地道，特别适合作为第一篇 Zig 开源项目导读。它最值得抄回自己项目的三个模式分别是：**驻留表句柄化**、**`packed struct` 组合键**、**`tagged union` + Arena 复用**。
 
 ## 1. 驻留表：用 `enum(u32)` 句柄消灭满屏字符串指针
 

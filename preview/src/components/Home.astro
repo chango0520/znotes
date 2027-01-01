@@ -45,7 +45,7 @@ import {
       <span class="strip-label">分区</span>
       <a href={`${base}syntax/`}>语法速查 <small>1</small></a>
       {sections.map((s) => (
-        <a href={`${base}${s.slug}/`}>{s.label} <small>{articles.filter((a) => a.section === s.id).length}</small></a>
+        <a href={`${base}${s.slug}/`}>{s.label} <small>{articles.filter((a) => a.slug.startsWith(`${s.slug}/`)).length}</small></a>
       ))}
     </nav>
   </section>

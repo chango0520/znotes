@@ -3,6 +3,7 @@
   "type": "module",
   "private": true,
   "scripts": {
+    "check:config": "node scripts/check-config.mjs",
     "check:migration": "node scripts/migrate.mjs --verify",
     "build": "astro build && node scripts/export.mjs",
     "check:browser": "node scripts/verify.mjs"

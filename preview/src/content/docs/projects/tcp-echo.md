@@ -23,17 +23,19 @@ bye
 
 ## 2. 提前看一眼用到的标准库 API
 
-之前的 [std.Io](/stdlib/io/) 章节重点讲了文件读写，这篇会第一次用到网络相关的 `std.Io.net`，提前认识一下：
+之前的 [std.Io](/stdlib/io/) 章节重点讲了文件读写；本篇的网络原语细节见 [std.Io.net](/stdlib/net/)。
 
-| API | 是否讲过 | 干什么用 |
+> 仓库内直接运行协议层与回环测试：`zig test examples/src/tcp_echo.zig`（原文按分文件结构拆解，示例文件中补了可测试入口胶水）。
+
+| API | 专题参考 | 干什么用 |
 |---|---|---|
 | `takeDelimiter('\n')` / `print` / `flush` | [std.Io](/stdlib/io/) | 按行读取、格式化写入、刷出缓冲区 |
 | `Io.Reader.fixed` / `Io.Writer.Allocating` | [minigrep](/projects/minigrep/) | 内存里的读写流，用来免端口单测协议逻辑 |
 | `std.mem.trimEnd` / `std.mem.eql` | [std.mem](/stdlib/mem/) | 去掉行尾 `\r`、判断指令是不是 `quit` |
 | `std.Thread.spawn` / `std.log` | [并发实战](/stdlib/concurrency/) / [错误与日志](/stdlib/errors-logging/) | 起后台线程处理单个连接、打日志 |
-| **`Io.net.IpAddress.parseIp4`** | **本篇新面孔** | 把 `"127.0.0.1"` 和端口号解析成监听地址 |
-| **`addr.listen` / `server.accept` / `server.deinit`** | **本篇新面孔** | 绑定监听端口、阻塞等待新客户端连入、关闭服务端 |
-| **`stream.reader` / `stream.writer` / `stream.close`** | **本篇新面孔** | 把一个 TCP 连接包装成通用的 `Reader` / `Writer`，最后释放连接 |
+| `Io.net.IpAddress.parseIp4` | [std.Io.net](/stdlib/net/) | 把 `"127.0.0.1"` 和端口号解析成监听地址 |
+| `addr.listen` / `server.accept` / `server.deinit` | [std.Io.net](/stdlib/net/) | 绑定监听端口、阻塞等待新客户端连入、关闭服务端 |
+| `stream.reader` / `stream.writer` / `stream.close` | [std.Io.net](/stdlib/net/) | 把一个 TCP 连接包装成通用的 `Reader` / `Writer`，最后释放连接 |
 
 你会发现设计非常统一：**文件有 `.reader/.writer`，TCP 连接也有 `.reader/.writer`**，接口都是 `*Io.Reader` 和 `*Io.Writer`。这正是我们要做解耦的底气！
 

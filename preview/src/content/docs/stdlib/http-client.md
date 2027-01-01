@@ -1,5 +1,5 @@
 ---
-title: "std.http.Client：发请求、读响应与流式 POST"
+title: "std.http.Client：发请求、sendBodyComplete 与流式读响应"
 description: "掌握 Zig 标准库 HTTP 客户端：一次性 fetch、可控的 request/sendBodyComplete/receiveHead、自定义请求头、响应体上限与连接复用坑。"
 ---
 

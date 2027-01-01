@@ -5,15 +5,15 @@ description: "亲手做一个命令行文本搜索小工具，学会把参数解
 
 ## 1. 我们要做什么，怎么用？
 
-我们要实现一个迷你版 `grep`，叫 **`minigrep`**：给它一个关键词和一个文件路径，它就把文件里所有包含这个关键词的行连同行号一起打印出来；加上 `-i` 参数就忽略大小写。
+我们要实现一个迷你版 `grep`，叫 **`minigrep`**：给它一个关键词和一个文件路径，它就把文件里所有包含这个关键词的行连同行号一起打印出来；加上 `-i` 参数就忽略 **ASCII 大小写**（不含 Unicode 大小写折叠）。
 
-编好之后在终端里这样用：
+> 仓库内直接运行单测：`zig test examples/src/minigrep.zig`。下面的 `zig build run` 是自建独立项目后的运行示例（工作目录为你的 `minigrep/` 项目根目录）：
 
 ```sh
 # 区分大小写搜索 README.md 里包含 "zig" 的行
 zig build run -- zig README.md
 
-# 加上 -i 忽略大小写
+# 加上 -i 忽略 ASCII 大小写
 zig build run -- -i zig README.md
 ```
 
@@ -26,17 +26,17 @@ zig build run -- -i zig README.md
 
 ## 2. 提前看一眼用到的标准库 API
 
-在写代码前，先把这几个 API 对一下号，免得读着读着突然冒出陌生的名字：
+本篇把参数解析、流式读写和单元测试串成一个完整 CLI；各模块专题见 [std.process](/stdlib/process/)、[std.Io](/stdlib/io/)、[std.mem](/stdlib/mem/) 与 [测试进阶](/stdlib/testing/)：
 
-| API | 是否讲过 | 干什么用 |
+| API | 专题参考 | 干什么用 |
 |---|---|---|
-| `init.minimal.args.toSlice` | [语法速查](/syntax/) | 拿到命令行参数切片 |
-| `Io.Dir.cwd().openFile` / `file.reader` / `takeDelimiter` | [std.Io](/stdlib/io/) | 打开文件、建缓冲读取器、按行读取 |
+| `init.minimal.args.toSlice` | [std.process](/stdlib/process/) | 拿到跨平台命令行参数切片 |
+| `Io.Dir.cwd().openFile` / `file.reader` / `takeDelimiter` | [std.Io](/stdlib/io/#files) | 打开文件、建缓冲读取器、按行读取 |
 | `Io.File.stdout().writerStreaming` / `flush` | [std.Io](/stdlib/io/) | 带缓冲地往终端 stdout 打印 |
 | `Io.Writer.Allocating` | [std.Io](/stdlib/io/) | 内存里的动态输出流（单测里用来“接住”输出） |
 | `std.mem.eql` / `std.mem.find` | [std.mem](/stdlib/mem/) | 判断字符串相等、查找子串位置 |
-| **`Io.Reader.fixed`** | **本篇新面孔** | 和 `Io.Writer.fixed` 刚好相反，把一段内存字符串包装成只读流 `*Io.Reader`，单测神器 |
-| **`std.ascii.findIgnoreCase`** | **本篇新面孔** | 忽略 ASCII 大小写查找子串（0.17 起替代已移除的 `indexOfIgnoreCase`） |
+| `Io.Reader.fixed` | [std.Io](/stdlib/io/) | 把一段内存字符串包装成只读流 `*Io.Reader`，单测神器 |
+| `std.ascii.findIgnoreCase` | [std.mem](/stdlib/mem/) | 忽略 ASCII 大小写查找子串（0.17 起替代已移除的 `indexOfIgnoreCase`） |
 | `std.testing.expect*` | [测试进阶](/stdlib/testing/) | 单元测试断言：`expectEqual` 比数值，`expectEqualStrings` 比字符串，`expectError` 断言应该报错 |
 
 ## 3. 为什么要分层，而不是全写进 `main.zig`？

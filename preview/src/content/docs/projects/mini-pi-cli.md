@@ -98,7 +98,7 @@ pub const PromptApprover = struct {
 
 ## 5. 分层 Arena REPL：长会话不再只涨不放
 
-前几篇留过一个已知问题：单轮 Arena 在长会话里只涨不放。CLI 外壳把它拆成两层：
+前几篇留过一个已知问题：单轮 Arena 在长会话里只涨不放（生命周期取舍见 [分配器实战：ArenaAllocator](/stdlib/allocators/#arena)）。CLI 外壳把它拆成两层：
 
 - **`history_arena`**：只存跨轮留存的 `messages`；
 - **`scratch_state`**：承载单轮输入、HTTP/SSE 分片、工具输出，每轮结束执行 `defer _ = scratch_state.reset(.retain_capacity);`。

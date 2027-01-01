@@ -32,9 +32,9 @@ jobs:
           node-version: 24
       - name: Install locked dependencies
         run: npm ci --no-audit --no-fund
-      - name: Check migration parity and site config
+      - name: Check site config, catalog, and examples
         run: |
-          npm run check:migration
+          npm run check:config
       - name: Generate Starlight, export Markdown, and check outputs
         run: |
           npm run build 2>&1 | tee "$RUNNER_TEMP/build.log" || {

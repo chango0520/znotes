@@ -9,8 +9,12 @@ const pilotSlugs = ['syntax', 'stdlib/allocators', 'projects/mini-pi-core'];
 const anchorProbes = [
   'syntax/#anyopaque',
   'stdlib/io/#files',
-  'advanced/build-zig/#c-interop',
   'stdlib/fs/#atomic',
+  'stdlib/data-structures/#lru-design',
+  'stdlib/data-structures/#task-queue',
+  'stdlib/concurrency/#thread-pool',
+  'advanced/build-zig/#deps-zon',
+  'advanced/build-zig/#c-interop',
 ];
 const searchTerms = [
   '分配器',
@@ -162,7 +166,7 @@ try {
 
       const isSection = sectionPages.some((s) => s.slug === slug);
       if (isSection) {
-        const expectedCount = articles.filter((a) => a.section === slug).length;
+        const expectedCount = articles.filter((a) => a.slug.startsWith(`${slug}/`)).length;
         const sectionLinks = await page.locator(`.sl-markdown-content a[href^="${base}${slug}/"]`).count();
         assert.equal(sectionLinks, expectedCount, `Section ${slug} should list ${expectedCount} articles`);
         continue;

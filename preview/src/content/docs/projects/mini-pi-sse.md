@@ -9,8 +9,8 @@ description: "用可扩容按行读取解析 OpenAI-compatible SSE、请求体�
 
 把 core 层接到真实世界，只差两层适配器：
 
-1. **流式 LLM 客户端**：通过 `std.http.Client` 发 `POST /v1/chat/completions`（`stream: true`），请求体**真正带上 `tools` 定义**，从 SSE 流里边读边拼 `delta.content` 与分片到达的 `delta.tool_calls.function.arguments`；
-2. **四个核心工具**：`read`、`write`、`edit` 绑定在工作区 `Io.Dir` 上做**路径沙箱**；`bash` **不是沙箱**——它以你的全部权限执行命令，靠执行前确认、超时和环境白名单保命。这一条先说清，免得把演示代码当安全边界用。
+1. **流式 LLM 客户端**：通过 [std.http.Client](/stdlib/http-client/) 发 `POST /v1/chat/completions`（`stream: true`），请求体**真正带上 `tools` 定义**，配合 [std.json](/stdlib/json/) 从 SSE 流里边读边拼 `delta.content` 与分片到达的 `delta.tool_calls.function.arguments`；
+2. **四个核心工具**：`read`、`write`、`edit` 绑定在工作区 `Io.Dir` 上做**路径沙箱**；`bash` 通过 [std.process](/stdlib/process/) 执行且**不是沙箱**——它以你的全部权限执行命令，靠执行前确认、超时和环境白名单保命。这一条先说清，免得把演示代码当安全边界用。
 
 ## 2. 先认识 SSE：它是什么？
 
@@ -205,4 +205,4 @@ const res = std.process.run(arena, self.io, .{
 
 几个如实交代的点：跑的是 POSIX `sh` 不是 bash（Debian 上是 dash），工具描述里写清了；超时后部分输出拿不回来（`process.run` 丢弃），如实告诉模型；后台进程、fork 炸弹、写满磁盘、联网都不受限——确认环节是你唯一的闸门。
 
-最后 `asTools()` 把 4 个方法打包成 `[4]Tool`（每个带 description 和 parameters schema），塞进 `runAgentLoop` 即可。下一篇收官：JSONL 会话持久化（尾行修复闭环）+ 本地 Mock SSE 端到端联调，这次 mock 会校验请求体真的带 tools。
+最后 `asTools()` 把 4 个方法打包成 `[4]Tool`（每个带 description 和 parameters schema），塞进 `runAgentLoop` 即可。下一篇 [Mini-Pi（三）](/projects/mini-pi-session/) 继续做 JSONL 会话持久化与本地 Mock SSE 端到端联调；第四篇 [Mini-Pi（四）](/projects/mini-pi-cli/) 再接上交互式 CLI 外壳。

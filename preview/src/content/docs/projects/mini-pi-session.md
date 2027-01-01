@@ -1,5 +1,5 @@
 ---
-title: "Mini-Pi（三）：JSONL 会话持久化与本地 SSE 收官联调"
+title: "Mini-Pi（三）：JSONL 会话持久化与本地 SSE 联调"
 description: "append-only JSONL 会话：尾行修复闭环、中间坏行报错、0600 权限与文件锁；本地 Mock SSE 服务端校验 Authorization 与 tools 定义后跑通端到端。"
 ---
 
@@ -71,7 +71,7 @@ if (parsed.truncated_tail) {
 
 已知限制：没有 schema 版本字段，格式演进靠 `ignore_unknown_fields` 硬扛；整文件读入内存解析，会话文件上限 64MB，超了要做 compaction 而不是硬读。
 
-## 3. 收官联调：mock 必须校验请求，不能假绿
+## 3. 端到端联调：mock 必须校验请求，不能假绿
 
 端到端测试最怕假绿：如果 mock 服务端不看请求内容、无条件返回 `tool_call`，那就算「请求体漏发 `tools`」这种致命 bug 也照样绿灯。所以这里的 mock 服务端做三项硬校验，缺一不可：
 
@@ -89,4 +89,4 @@ if (parsed.truncated_tail) {
 2. **HTTP 超时与重试**：当前客户端没有请求超时，上游挂起 agent 就挂起，日常用之前先补；
 3. **上下文窗口裁剪**：保留 `system` + 最近 N 轮，或用 JSONL 记一条 compaction 摘要。
 
-至此，从 `syntax` → `stdlib` → `advanced` → `minigrep` / `tcp-echo` / HTTP 服务器 → Mini-Pi 的实战闭环收官。比代码本身更值钱的一条原则是：**文档和宣称不许跑在实现前面**——「沙箱」「抗崩溃」「已实测」每个词都要有测试或代码撑着，撑不住就改词或补代码。
+至此，核心闭环与端到端联调已经打通；下一篇 [Mini-Pi（四）：交互式 CLI](/projects/mini-pi-cli/) 再接上终端渲染、确认器与双 Arena REPL。比代码本身更值钱的一条原则是：**文档和宣称不许跑在实现前面**——「沙箱」「抗崩溃」「已实测」每个词都要有测试或代码撑着，撑不住就改词或补代码。
