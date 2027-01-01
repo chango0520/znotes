@@ -3,8 +3,6 @@ title: "分配器实战：选型、生命周期与防泄漏"
 description: "分清 SafeAllocator、ArenaAllocator、FixedBufferAllocator 与 BufferFirstAllocator 的使用场景与所有权惯例。"
 ---
 
-<div id="overview" class="legacy-anchor"></div>
-
 ## 1. 核心原则：选对分配器比抠细节更重要
 
 Zig 没有 GC，但也不是让你到处手写 `malloc/free`——它的解法是**按生命周期选分配器**：
@@ -17,9 +15,7 @@ Zig 没有 GC，但也不是让你到处手写 `malloc/free`——它的解法�
 | `BufferFirstAllocator` | 优先用栈缓冲，不够时自动回退到堆分配器 | 每次分配都通过它逐个 `free`，没有「整体清理」 |
 | `std.testing.allocator` | 单元测试专用，自带泄漏检测 | 测完自动报泄漏并让测试失败 |
 
-此外还有 `std.heap.page_allocator`（直接走 OS 页分配，适合做底层 backing）、`std.heap.smp_allocator`（ReleaseFast 高性能多线程通用分配器）与 `std.heap.c_allocator`（需链接 libc）。`std.mem.Allocator` 本身是 `*anyopaque` + vtable 接口，原理见 [语法速查：*anyopaque](/znotes/preview/syntax/#anyopaque)。
-
-<div id="safe" class="legacy-anchor"></div>
+此外还有 `std.heap.page_allocator`（直接走 OS 页分配，适合做底层 backing）、`std.heap.smp_allocator`（ReleaseFast 高性能多线程通用分配器）与 `std.heap.c_allocator`（需链接 libc）。`std.mem.Allocator` 本身是 `*anyopaque` + vtable 接口，原理见 [语法速查：*anyopaque](/syntax/#anyopaque)。
 
 ## 2. `SafeAllocator`：开发期抓泄漏神器
 
@@ -44,8 +40,6 @@ test "SafeAllocator leak check" {
 
 > **版本变更提示**：Zig 0.17 起 `std.heap.DebugAllocator` 已被标记弃用（更早版本叫 `GeneralPurposeAllocator`），推荐统一改用 `std.heap.SafeAllocator`；它始终是线程安全的。取舍在于性能：它带安全检查、不复用已释放内存，比普通分配器慢，所以热路径上慎用；但它不是「只能调试」——safe 构建下 `init.gpa` 本身就是它，生产环境跑 ReleaseSafe 时用的正是这一套。日常直接用 `init.gpa`，让构建模式替你选即可。
 
-<div id="arena" class="legacy-anchor"></div>
-
 ## 3. `ArenaAllocator`：一把梭释放的快乐
 
 只要一批内存的结束时间相同，就别逐个 `free` 了，交给 `ArenaAllocator`：
@@ -69,8 +63,6 @@ test "ArenaAllocator batch free" {
 ```
 
 > 在 `main(init)` 中已经内置了一个进程级 `init.arena.allocator()`，整个程序退出时由运行时统一清理，**不要手动对它调 `deinit()`**。线程安全方面分清三者：`init.gpa` 和 `init.arena` 文档标注为线程安全，可以跨线程共享；`init.environ_map` 不是，别在多线程里并发读写它。自己建的 `ArenaAllocator` 默认也不是线程安全的，每个线程一份或自己加锁。
-
-<div id="fba" class="legacy-anchor"></div>
 
 ## 4. `FixedBufferAllocator` 与 `BufferFirstAllocator`
 
@@ -118,8 +110,6 @@ test "BufferFirstAllocator stack then heap" {
 ```
 
 释放时没有「整体清理」这回事：**每次分配都要通过同一个 `BufferFirstAllocator` 逐个 `free`**。落在栈缓冲内的分配 `free` 起来很廉价，但回退到堆的那部分不 `free` 就是实打实的泄漏——你并不知道哪次分配落在哪边，所以无条件都 `free`。
-
-<div id="ownership" class="legacy-anchor"></div>
 
 ## 5. 所有权惯例与踩坑
 

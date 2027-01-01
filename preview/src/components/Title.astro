@@ -1,34 +1,71 @@
 ---
 import PageTitle from '@astrojs/starlight/components/PageTitle.astro';
-import {notes,base,repo} from '../guide.mjs';
-import {readFileSync} from 'node:fs';
-const {entry} = Astro.locals.starlightRoute;
-const note = notes.find(n=>n.slug===entry.id);
-const zig=readFileSync('../zine.ziggy','utf8').match(/\.zig_version\s*=\s*"([^"]+)"/)[1];
+import {
+  base,
+  exampleGithubUrl,
+  findArticleBySlug,
+  findSectionBySlug,
+  zigVersion,
+} from '../catalog.mjs';
+const { entry } = Astro.locals.starlightRoute;
+const article = findArticleBySlug(entry.id);
+const section = findSectionBySlug(entry.id);
+const example = article?.example;
 ---
-{note && <div class="crumb" data-pagefind-ignore><a href={base}>手册</a><span>/</span>{note.category}</div>}
-<PageTitle />
-{note && <div class="intro">
-  <p>{entry.data.description}</p>
-  <div class="tools" data-pagefind-ignore>
-    <span class="version">Zig {zig}</span>
-    <a href={`${repo}/blob/zine-baseline/examples/src/${note.file}.zig`}>示例源码 ↗</a>
-    <button data-copy type="button" data-md={`${base}${note.slug}.md`}>复制 Markdown</button>
-    <a href={`${base}${note.slug}.md`} title="打开 Markdown 文件">.md ↓</a>
+{(article || section) && (
+  <div class="crumb" data-pagefind-ignore>
+    <a href={base}>手册</a>
+    <span>/</span>
+    {section ? section.label : article!.category}
   </div>
-  <div class="command" data-pagefind-ignore><span>仓库根目录</span><code>zig test examples/src/{note.file}.zig</code><button type="button" data-copy>复制命令</button></div>
-</div>}
+)}
+<PageTitle />
+{article && (
+  <div class="intro">
+    <p>{entry.data.description}</p>
+    <div class="tools" data-pagefind-ignore>
+      <span class="version">Zig {zigVersion}</span>
+      {example && <a href={exampleGithubUrl(example)}>示例源码 ↗</a>}
+      <button data-copy type="button" data-md={`${base}${article.slug}.md`}>复制 Markdown</button>
+      <a href={`${base}${article.slug}.md`} title="打开 Markdown 文件">.md ↓</a>
+    </div>
+    {example && (
+      <div class="command" data-pagefind-ignore>
+        <span>{example.cwdLabel}</span>
+        <code>{example.command}</code>
+        <button type="button" data-copy>复制命令</button>
+      </div>
+    )}
+  </div>
+)}
+{section && (
+  <div class="intro">
+    <p>{entry.data.description}</p>
+  </div>
+)}
 <script>
- for(const button of document.querySelectorAll<HTMLButtonElement>('button[data-copy]')){
-   button.setAttribute('aria-live','polite');
-   button.onclick=async()=>{
-     const label=button.textContent; button.disabled=true;
-     try{
-       let text=button.parentElement!.querySelector('code')?.textContent;
-       if(button.dataset.md){ const r=await fetch(button.dataset.md);if(!r.ok)throw Error();text=await r.text(); }
-       if(!text)throw Error();await navigator.clipboard.writeText(text);button.textContent='已复制 ✓';
-     }catch{button.textContent=button.dataset.md?'请打开 .md':'请长按复制'}
-     setTimeout(()=>{button.disabled=false;button.textContent=label},1800);
-   };
- }
+  for (const button of document.querySelectorAll<HTMLButtonElement>('button[data-copy]')) {
+    button.setAttribute('aria-live', 'polite');
+    button.onclick = async () => {
+      const label = button.textContent;
+      button.disabled = true;
+      try {
+        let text = button.parentElement!.querySelector('code')?.textContent;
+        if (button.dataset.md) {
+          const r = await fetch(button.dataset.md);
+          if (!r.ok) throw Error();
+          text = await r.text();
+        }
+        if (!text) throw Error();
+        await navigator.clipboard.writeText(text);
+        button.textContent = '已复制 ✓';
+      } catch {
+        button.textContent = button.dataset.md ? '请打开 .md' : '请长按复制';
+      }
+      setTimeout(() => {
+        button.disabled = false;
+        button.textContent = label;
+      }, 1800);
+    };
+  }
 </script>

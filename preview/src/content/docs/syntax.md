@@ -5,8 +5,6 @@ description: "高频语法与新版关键差异速查：控制流、错误、指
 
 > 本篇是速查片段集，部分示例省略了外围声明。完整可运行代码见仓库 `examples/src/`，其中 `examples/src/syntax.zig` 收录了本篇可独立验证的片段。
 
-<div id="s1" class="legacy-anchor"></div>
-
 ## 1. CLI 与最小 `build.zig`
 
 日常开发最常用的命令行与单可执行文件构建骨架：
@@ -50,8 +48,6 @@ pub fn build(b: *std.Build) void {
 
 ---
 
-<div id="s2" class="legacy-anchor"></div>
-
 ## 2. 入口 `main(init)` 与标准输出
 
 新版不再隐藏全局 I/O 和分配器，统一通过 `init: std.process.Init` 显式传入：
@@ -86,8 +82,6 @@ pub fn main(init: std.process.Init) !void {
 ```
 
 ---
-
-<div id="s3" class="legacy-anchor"></div>
 
 ## 3. 变量、特殊类型与运算
 
@@ -184,8 +178,6 @@ _ = @mod(-7, 2);      //  1，余数符号随除数（配 @divFloor）
 
 ---
 
-<div id="s4" class="legacy-anchor"></div>
-
 ## 4. 控制流、`switch` 与 `defer`
 
 控制流本身都是表达式，配合捕获语法 `|v|` 直接解包 optional 和 error union：
@@ -266,8 +258,6 @@ _ = .{ found, x };
 
 ---
 
-<div id="s5" class="legacy-anchor"></div>
-
 ## 5. 函数与 C ABI
 
 泛型靠 `comptime T: type` 或 `anytype`，与 C 互通靠 `extern` / `export` / `callconv(.c)`：
@@ -293,8 +283,6 @@ fn cb() callconv(.c) void {}
 ```
 
 ---
-
-<div id="s6" class="legacy-anchor"></div>
 
 ## 6. 错误与 Optional
 
@@ -339,8 +327,6 @@ _ = inferred() catch {};
 ```
 
 ---
-
-<div id="s7" class="legacy-anchor"></div>
 
 ## 7. 复合类型：数组、切片、`struct`、`enum` 与 `union`
 
@@ -429,8 +415,6 @@ _ = .{ anon, tuple, list, not_arr };
 
 ---
 
-<div id="layout" class="legacy-anchor"></div>
-
 ## 8. 内存布局：`packed struct`、`extern struct` 与 `opaque`
 
 普通 `struct` 的字段顺序由编译器自由重排。只有对接 **C ABI、二进制协议、硬件寄存器** 或需要 **不透明句柄** 时，才显式指定布局：
@@ -469,7 +453,7 @@ const ptr_u64: *align(1) const u64 = @ptrCast(&PointC{ .x = 1, .y = 2 });
 _ = .{ flags_back, sz, al, off_y, cache_line, ptr_u64 };
 ```
 
-> 别直接把未校验的网络字节强转成结构体指针——对齐和字节序都会翻车，纯字节解析优先用 `std.mem.readInt` / `writeInt`（详见 [二进制协议与内存布局](/znotes/advanced/binary-layout/)）。
+> 别直接把未校验的网络字节强转成结构体指针——对齐和字节序都会翻车，纯字节解析优先用 `std.mem.readInt` / `writeInt`（详见 [二进制协议与内存布局](/advanced/binary-layout/)）。
 
 `packed union` 是 `packed struct` 的另一半：各字段位宽必须相等、没有 tag、按位模式比较，
 任意字段都可读，适合类型安全的位重解释。`@bitSizeOf(T)` 查位宽（`@sizeOf` 是字节数）。
@@ -482,8 +466,6 @@ _ = @bitSizeOf(PackedU); // 8
 ```
 
 ---
-
-<div id="pointers" class="legacy-anchor"></div>
 
 ## 9. 指针、修饰符与 `*anyopaque` 类型擦除
 
@@ -501,8 +483,6 @@ _ = @bitSizeOf(PackedU); // 8
 
 指针的 `const` 有两层，别混：`const p: *u8` 是指针本身不能改指向（但能改 `p.*`）；
 `p: *const u8` 是指向的值不能改（但 `p` 能改指向别处）。函数参数同理，参数本身永远不可变。
-
-<div id="anyopaque" class="legacy-anchor"></div>
 
 ### `*anyopaque` 与接口（vtable）模式
 
@@ -532,8 +512,6 @@ const g: Greeter = .{ .ctx = &bot, .say_fn = Bot.say };
 g.say();
 ```
 
-<div id="field-parent-ptr" class="legacy-anchor"></div>
-
 ### `@fieldParentPtr`：从成员指针反推宿主结构体
 
 写侵入式链表或事件监听器时很常用——结果类型决定宿主类型：
@@ -549,8 +527,6 @@ _ = parent.value;
 ```
 
 ---
-
-<div id="s8" class="legacy-anchor"></div>
 
 ## 10. 分配器与容器
 
@@ -608,8 +584,6 @@ const out_str = aw.written();
 
 ---
 
-<div id="s9" class="legacy-anchor"></div>
-
 ## 11. 字符串与格式化
 
 字符串本质就是 `[]const u8`，切分和查找默认零分配（返回子切片视图）：
@@ -661,8 +635,6 @@ std.debug.print("{d:>3}|{s:*^7}|{x:0>4}\n", .{ 7, "hi", 0x1a });
 
 ---
 
-<div id="s10" class="legacy-anchor"></div>
-
 ## 12. 文件与 stdin（`std.Io`）
 
 所有文件/流操作都要显式传 `io`，带缓冲的 `Writer` 必须主动 `flush()`：
@@ -702,11 +674,9 @@ var stdin = Io.File.stdin().readerStreaming(io, &sbuf);
 while (try stdin.interface.takeDelimiter('\n')) |line| _ = line;
 ```
 
-> **`takeDelimiter` 的行长上限就是 reader buffer 大小**：超长行返回 `error.StreamTooLong` 且 reader 不前进，直接重试会死循环。处理方式见 [std.Io 专题](/znotes/stdlib/io/#files)。返回的切片不含 `\n`，但 CRLF 会保留 `\r`，且下一次读取前就会被覆盖。
+> **`takeDelimiter` 的行长上限就是 reader buffer 大小**：超长行返回 `error.StreamTooLong` 且 reader 不前进，直接重试会死循环。处理方式见 [std.Io 专题](/stdlib/io/#files)。返回的切片不含 `\n`，但 CRLF 会保留 `\r`，且下一次读取前就会被覆盖。
 
 ---
-
-<div id="s11" class="legacy-anchor"></div>
 
 ## 13. JSON 与测试
 
@@ -743,8 +713,6 @@ test "basic + leak + io" {
 ```
 
 ---
-
-<div id="s12" class="legacy-anchor"></div>
 
 ## 14. `comptime`、泛型与反射
 
@@ -798,8 +766,6 @@ _ = std.fmt.comptimePrint("n={d}", .{42});
 
 ---
 
-<div id="builtins" class="legacy-anchor"></div>
-
 ## 15. 常用内建函数速查
 
 | 类别 | 内建函数 | 一句话说明 |
@@ -826,11 +792,9 @@ _ = std.fmt.comptimePrint("n={d}", .{42});
 
 ---
 
-<div id="s13" class="legacy-anchor"></div>
-
 ## 16. C 互操作
 
-少量 C 函数直接 `extern` 声明；完整 C 头文件推荐通过 `translate-c` 依赖引入（详见 [build.zig 专题](/znotes/advanced/build-zig/#c-interop)）：
+少量 C 函数直接 `extern` 声明；完整 C 头文件推荐通过 `translate-c` 依赖引入（详见 [build.zig 专题](/advanced/build-zig/#c-interop)）：
 
 ```zig
 // 方案 1：直接 extern / std.c（编译加 -lc 或 build.zig 里 link_libc = true）
@@ -859,8 +823,6 @@ const t: @import("translate_c").Translator = .init(dep, .{
 ```
 
 ---
-
-<div id="s14" class="legacy-anchor"></div>
 
 ## 17. 并发、原子、随机与时间
 
@@ -894,7 +856,7 @@ _ = token;
 ```
 
 结构化并发走 `std.Io`，不用手搓线程池。速查只记入口，细节见
-[std.Io 结构化并发与取消模型](/znotes/advanced/std-io-concurrency/)：
+[std.Io 结构化并发与取消模型](/advanced/std-io-concurrency/)：
 
 | API | 一句话定位 |
 | --- | --- |
@@ -909,8 +871,6 @@ _ = token;
 取消发生在取消点（能返回 `error.Canceled` 的 Io 调用），不是强杀。
 
 ---
-
-<div id="s15" class="legacy-anchor"></div>
 
 ## 18. 高频易错点
 

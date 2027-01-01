@@ -1,0 +1,4574 @@
+{
+  "sourceSha": "128ce5f8860516d70839b867434f7104351e5e3f",
+  "generatedBy": "preview/scripts/migrate.mjs",
+  "totalSourceFiles": 34,
+  "articleCount": 29,
+  "sectionCount": 4,
+  "totalCodeBlocks": 172,
+  "totalExplicitAnchors": 190,
+  "entries": [
+    {
+      "sourceFile": "content/advanced/binary-layout.smd",
+      "slug": "advanced/binary-layout",
+      "kind": "article",
+      "layout": "doc.shtml",
+      "oldRoute": "/advanced/binary-layout/",
+      "newRoute": "/advanced/binary-layout/",
+      "targetFile": "src/content/docs/advanced/binary-layout.md",
+      "title": "二进制协议与内存布局：对齐、位域与零拷贝解析",
+      "description": "extern struct 重排去填充、packed struct 位域、字节序安全读写，以及零堆分配的 TLV/帧协议（magic + flags + type + len + payload + crc32）编解码。",
+      "legacyDate": "2026-12-24T18:40:00",
+      "updated": "2026-12-28",
+      "example": {
+        "type": "file",
+        "path": "examples/src/binary_layout.zig",
+        "cwdLabel": "仓库根目录",
+        "command": "zig test examples/src/binary_layout.zig"
+      },
+      "headingCount": 6,
+      "headings": [
+        {
+          "depth": 2,
+          "id": "layout",
+          "text": "1. extern struct：对齐、填充与字段重排",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "packed",
+          "text": "2. packed struct：类型安全的位域",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "endian",
+          "text": "3. 字节序与对齐：别直接 @ptrCast 网络字节",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "frame",
+          "text": "4. 实战：零拷贝二进制帧协议",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "tests",
+          "text": "5. 单测验证零拷贝与粘包",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "pitfalls",
+          "text": "6. 高频踩坑预警",
+          "occurrence": 0
+        }
+      ],
+      "explicitAnchors": [
+        {
+          "id": "layout",
+          "depth": 2,
+          "text": "1. extern struct：对齐、填充与字段重排",
+          "occurrence": 0
+        },
+        {
+          "id": "packed",
+          "depth": 2,
+          "text": "2. packed struct：类型安全的位域",
+          "occurrence": 0
+        },
+        {
+          "id": "endian",
+          "depth": 2,
+          "text": "3. 字节序与对齐：别直接 @ptrCast 网络字节",
+          "occurrence": 0
+        },
+        {
+          "id": "frame",
+          "depth": 2,
+          "text": "4. 实战：零拷贝二进制帧协议",
+          "occurrence": 0
+        },
+        {
+          "id": "tests",
+          "depth": 2,
+          "text": "5. 单测验证零拷贝与粘包",
+          "occurrence": 0
+        },
+        {
+          "id": "pitfalls",
+          "depth": 2,
+          "text": "6. 高频踩坑预警",
+          "occurrence": 0
+        }
+      ],
+      "codeBlockCount": 6,
+      "codeBlocks": [
+        {
+          "index": 0,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 24,
+          "sha256": "6da199c5cceeb9a7"
+        },
+        {
+          "index": 1,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 12,
+          "sha256": "8f415e3b7b9bc198"
+        },
+        {
+          "index": 2,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 4,
+          "sha256": "468729fc7aed4825"
+        },
+        {
+          "index": 3,
+          "lang": "",
+          "info": "",
+          "lines": 4,
+          "sha256": "b2fb10ff7e40c07a"
+        },
+        {
+          "index": 4,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 26,
+          "sha256": "2c45d65b5c7bca89"
+        },
+        {
+          "index": 5,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 36,
+          "sha256": "9bebc8b6e88d8e7f"
+        }
+      ],
+      "internalLinks": [],
+      "externalLinks": [],
+      "status": "migrated"
+    },
+    {
+      "sourceFile": "content/advanced/build-zig.smd",
+      "slug": "advanced/build-zig",
+      "kind": "article",
+      "layout": "doc.shtml",
+      "oldRoute": "/advanced/build-zig/",
+      "newRoute": "/advanced/build-zig/",
+      "targetFile": "src/content/docs/advanced/build-zig.md",
+      "title": "build.zig 专题：架构、依赖与 C 互操作",
+      "description": "从项目骨架、多模块拆分、外部包管理到 C 库混编与进阶工程实践的完整指南。",
+      "legacyDate": "2026-12-24T18:42:00",
+      "updated": null,
+      "example": {
+        "type": "dir",
+        "path": "examples/build_zig_demo",
+        "cwdLabel": "examples/build_zig_demo",
+        "command": "zig build check test run --summary all -- hello"
+      },
+      "headingCount": 12,
+      "headings": [
+        {
+          "depth": 2,
+          "id": "mental-model",
+          "text": "1. 核心心智模型：它不是 Makefile，是一张 DAG",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "layout",
+          "text": "2. 推荐项目骨架",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "template",
+          "text": "3. 一份可直接抄的 build.zig 模板",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "deps",
+          "text": "4. 引入外部 Zig 包（build.zig.zon）",
+          "occurrence": 0
+        },
+        {
+          "depth": 3,
+          "id": "deps-fetch",
+          "text": "命令行拉取（自动计算哈希）",
+          "occurrence": 0
+        },
+        {
+          "depth": 3,
+          "id": "deps-zon",
+          "text": "读懂 build.zig.zon",
+          "occurrence": 0
+        },
+        {
+          "depth": 3,
+          "id": "deps-import",
+          "text": "在 build.zig 中挂载依赖",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "c-interop",
+          "text": "5. 引入 C 源码与 C 库（四种方案怎么选）",
+          "occurrence": 0
+        },
+        {
+          "depth": 3,
+          "id": "c-source",
+          "text": "混编 C 源码 + 系统库",
+          "occurrence": 0
+        },
+        {
+          "depth": 3,
+          "id": "c-translate",
+          "text": "用 translate-c 翻译头文件",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "pro-tips",
+          "text": "6. 成熟开发者的日常工程技巧",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "pitfalls",
+          "text": "7. 高频踩坑清单",
+          "occurrence": 0
+        }
+      ],
+      "explicitAnchors": [
+        {
+          "id": "mental-model",
+          "depth": 2,
+          "text": "1. 核心心智模型：它不是 Makefile，是一张 DAG",
+          "occurrence": 0
+        },
+        {
+          "id": "layout",
+          "depth": 2,
+          "text": "2. 推荐项目骨架",
+          "occurrence": 0
+        },
+        {
+          "id": "template",
+          "depth": 2,
+          "text": "3. 一份可直接抄的 build.zig 模板",
+          "occurrence": 0
+        },
+        {
+          "id": "deps",
+          "depth": 2,
+          "text": "4. 引入外部 Zig 包（build.zig.zon）",
+          "occurrence": 0
+        },
+        {
+          "id": "deps-fetch",
+          "depth": 3,
+          "text": "命令行拉取（自动计算哈希）",
+          "occurrence": 0
+        },
+        {
+          "id": "deps-zon",
+          "depth": 3,
+          "text": "读懂 build.zig.zon",
+          "occurrence": 0
+        },
+        {
+          "id": "deps-import",
+          "depth": 3,
+          "text": "在 build.zig 中挂载依赖",
+          "occurrence": 0
+        },
+        {
+          "id": "c-interop",
+          "depth": 2,
+          "text": "5. 引入 C 源码与 C 库（四种方案怎么选）",
+          "occurrence": 0
+        },
+        {
+          "id": "c-source",
+          "depth": 3,
+          "text": "混编 C 源码 + 系统库",
+          "occurrence": 0
+        },
+        {
+          "id": "c-translate",
+          "depth": 3,
+          "text": "用 translate-c 翻译头文件",
+          "occurrence": 0
+        },
+        {
+          "id": "pro-tips",
+          "depth": 2,
+          "text": "6. 成熟开发者的日常工程技巧",
+          "occurrence": 0
+        },
+        {
+          "id": "pitfalls",
+          "depth": 2,
+          "text": "7. 高频踩坑清单",
+          "occurrence": 0
+        }
+      ],
+      "codeBlockCount": 11,
+      "codeBlocks": [
+        {
+          "index": 0,
+          "lang": "",
+          "info": "",
+          "lines": 10,
+          "sha256": "91c7708649b95231"
+        },
+        {
+          "index": 1,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 66,
+          "sha256": "392b7e42c81501a2"
+        },
+        {
+          "index": 2,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 11,
+          "sha256": "55d04813e8764590"
+        },
+        {
+          "index": 3,
+          "lang": "sh",
+          "info": "sh",
+          "lines": 6,
+          "sha256": "1708d40cd7363edc"
+        },
+        {
+          "index": 4,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 27,
+          "sha256": "7eca66e9b6349f59"
+        },
+        {
+          "index": 5,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 15,
+          "sha256": "538ab2d2b2cdec30"
+        },
+        {
+          "index": 6,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 8,
+          "sha256": "440be5f0fecb8a7e"
+        },
+        {
+          "index": 7,
+          "lang": "sh",
+          "info": "sh",
+          "lines": 1,
+          "sha256": "ec29fb876975a9c1"
+        },
+        {
+          "index": 8,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 8,
+          "sha256": "2971adffc300b981"
+        },
+        {
+          "index": 9,
+          "lang": "sh",
+          "info": "sh",
+          "lines": 1,
+          "sha256": "8b5dd8ec3914506b"
+        },
+        {
+          "index": 10,
+          "lang": "sh",
+          "info": "sh",
+          "lines": 1,
+          "sha256": "5e96c7a7d83be5ce"
+        }
+      ],
+      "internalLinks": [],
+      "externalLinks": [],
+      "status": "migrated"
+    },
+    {
+      "sourceFile": "content/advanced/comptime.smd",
+      "slug": "advanced/comptime",
+      "kind": "article",
+      "layout": "doc.shtml",
+      "oldRoute": "/advanced/comptime/",
+      "newRoute": "/advanced/comptime/",
+      "targetFile": "src/content/docs/advanced/comptime.md",
+      "title": "comptime 与泛型实战：三个真会用到的模式",
+      "description": "不用宏、不用模板特化，用普通 Zig 代码在编译期完成查表生成、泛型容器和结构体反射打印。",
+      "legacyDate": "2026-12-24T18:41:00",
+      "updated": null,
+      "example": {
+        "type": "file",
+        "path": "examples/src/comptime.zig",
+        "cwdLabel": "仓库根目录",
+        "command": "zig test examples/src/comptime.zig"
+      },
+      "headingCount": 7,
+      "headings": [
+        {
+          "depth": 2,
+          "id": "goal",
+          "text": "1. 我们要做什么，怎么用？",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "apis",
+          "text": "2. 提前看一眼用到的内建函数",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "lut",
+          "text": "3. 模式一：编译期生成查表",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "generic",
+          "text": "4. 模式二：泛型容器 RingBuf(T, cap)",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "reflect",
+          "text": "5. 模式三：@typeInfo 反射打印结构体",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "tests",
+          "text": "6. 单元测试验证",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "restraint",
+          "text": "7. 什么时候该克制？",
+          "occurrence": 0
+        }
+      ],
+      "explicitAnchors": [
+        {
+          "id": "goal",
+          "depth": 2,
+          "text": "1. 我们要做什么，怎么用？",
+          "occurrence": 0
+        },
+        {
+          "id": "apis",
+          "depth": 2,
+          "text": "2. 提前看一眼用到的内建函数",
+          "occurrence": 0
+        },
+        {
+          "id": "lut",
+          "depth": 2,
+          "text": "3. 模式一：编译期生成查表",
+          "occurrence": 0
+        },
+        {
+          "id": "generic",
+          "depth": 2,
+          "text": "4. 模式二：泛型容器 RingBuf(T, cap)",
+          "occurrence": 0
+        },
+        {
+          "id": "reflect",
+          "depth": 2,
+          "text": "5. 模式三：@typeInfo 反射打印结构体",
+          "occurrence": 0
+        },
+        {
+          "id": "tests",
+          "depth": 2,
+          "text": "6. 单元测试验证",
+          "occurrence": 0
+        },
+        {
+          "id": "restraint",
+          "depth": 2,
+          "text": "7. 什么时候该克制？",
+          "occurrence": 0
+        }
+      ],
+      "codeBlockCount": 4,
+      "codeBlocks": [
+        {
+          "index": 0,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 15,
+          "sha256": "c7d8d8b3ce8f7fea"
+        },
+        {
+          "index": 1,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 24,
+          "sha256": "f085bfa88198f8b7"
+        },
+        {
+          "index": 2,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 24,
+          "sha256": "8c5c065a58fd8178"
+        },
+        {
+          "index": 3,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 26,
+          "sha256": "b7b098be69d05f46"
+        }
+      ],
+      "internalLinks": [
+        "/stdlib/io/"
+      ],
+      "externalLinks": [],
+      "status": "migrated"
+    },
+    {
+      "sourceFile": "content/advanced/index.smd",
+      "slug": "advanced",
+      "kind": "section",
+      "layout": "section.shtml",
+      "oldRoute": "/advanced/",
+      "newRoute": "/advanced/",
+      "targetFile": "src/content/docs/advanced/index.md",
+      "title": "工程化与进阶",
+      "description": "跳出单个标准库模块：搞定 build.zig 多模块/依赖/C 互操作、comptime 编译期编程、二进制协议与内存布局，以及 std.Io 结构化并发。",
+      "legacyDate": "2026-12-24T19:20:00",
+      "updated": null,
+      "example": null,
+      "headingCount": 0,
+      "headings": [],
+      "explicitAnchors": [],
+      "codeBlockCount": 0,
+      "codeBlocks": [],
+      "internalLinks": [],
+      "externalLinks": [],
+      "status": "migrated"
+    },
+    {
+      "sourceFile": "content/advanced/std-io-concurrency.smd",
+      "slug": "advanced/std-io-concurrency",
+      "kind": "article",
+      "layout": "doc.shtml",
+      "oldRoute": "/advanced/std-io-concurrency/",
+      "newRoute": "/advanced/std-io-concurrency/",
+      "targetFile": "src/content/docs/advanced/std-io-concurrency.md",
+      "title": "std.Io 结构化并发与取消模型",
+      "description": "用 io.async、Io.Group、Io.Select、Io.Queue 与取消保护/取消点，把并发任务和 error.Canceled 管得清清楚楚。",
+      "legacyDate": "2026-12-24T18:39:00",
+      "updated": "2026-12-28",
+      "example": {
+        "type": "file",
+        "path": "examples/src/io_concurrency.zig",
+        "cwdLabel": "仓库根目录",
+        "command": "zig test examples/src/io_concurrency.zig"
+      },
+      "headingCount": 6,
+      "headings": [
+        {
+          "depth": 2,
+          "id": "async-vs-concurrent",
+          "text": "1. io.async 与 io.concurrent 怎么选？",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "group",
+          "text": "2. Io.Group：批量无返回值任务组",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "select",
+          "text": "3. Io.Select：竞速与按完成顺序收集",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "queue",
+          "text": "4. Io.Queue(T)：开箱即用的有界 FIFO 队列",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "cancel",
+          "text": "5. 取消保护与显式取消点",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "pitfalls",
+          "text": "6. 高频踩坑预警",
+          "occurrence": 0
+        }
+      ],
+      "explicitAnchors": [
+        {
+          "id": "async-vs-concurrent",
+          "depth": 2,
+          "text": "1. io.async 与 io.concurrent 怎么选？",
+          "occurrence": 0
+        },
+        {
+          "id": "group",
+          "depth": 2,
+          "text": "2. Io.Group：批量无返回值任务组",
+          "occurrence": 0
+        },
+        {
+          "id": "select",
+          "depth": 2,
+          "text": "3. Io.Select：竞速与按完成顺序收集",
+          "occurrence": 0
+        },
+        {
+          "id": "queue",
+          "depth": 2,
+          "text": "4. Io.Queue(T)：开箱即用的有界 FIFO 队列",
+          "occurrence": 0
+        },
+        {
+          "id": "cancel",
+          "depth": 2,
+          "text": "5. 取消保护与显式取消点",
+          "occurrence": 0
+        },
+        {
+          "id": "pitfalls",
+          "depth": 2,
+          "text": "6. 高频踩坑预警",
+          "occurrence": 0
+        }
+      ],
+      "codeBlockCount": 5,
+      "codeBlocks": [
+        {
+          "index": 0,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 7,
+          "sha256": "9ee946e70ad72c49"
+        },
+        {
+          "index": 1,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 13,
+          "sha256": "688daa81f91ac21d"
+        },
+        {
+          "index": 2,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 18,
+          "sha256": "dd45810558e9e8f5"
+        },
+        {
+          "index": 3,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 11,
+          "sha256": "e3b08d801fa4844c"
+        },
+        {
+          "index": 4,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 7,
+          "sha256": "5e2c7824a4046927"
+        }
+      ],
+      "internalLinks": [
+        "/stdlib/concurrency/",
+        "/stdlib/data-structures/",
+        "/stdlib/data-structures/"
+      ],
+      "externalLinks": [],
+      "status": "migrated"
+    },
+    {
+      "sourceFile": "content/index.smd",
+      "slug": "",
+      "kind": "home",
+      "layout": "home.shtml",
+      "oldRoute": "/",
+      "newRoute": "/",
+      "targetFile": "src/content/docs/index.md",
+      "title": "ZNotes",
+      "description": "写给自己的 Zig 硬核速查本 · 少废话，直接跑起来",
+      "legacyDate": "2026-12-24T19:00:00",
+      "updated": null,
+      "example": null,
+      "headingCount": 1,
+      "headings": [
+        {
+          "depth": 2,
+          "id": "roadmap",
+          "text": "路线图",
+          "occurrence": 0
+        }
+      ],
+      "explicitAnchors": [
+        {
+          "id": "roadmap",
+          "depth": 2,
+          "text": "路线图",
+          "occurrence": 0
+        }
+      ],
+      "codeBlockCount": 0,
+      "codeBlocks": [],
+      "internalLinks": [
+        "/reading/zine/"
+      ],
+      "externalLinks": [],
+      "status": "custom-home"
+    },
+    {
+      "sourceFile": "content/projects/http-server-prod.smd",
+      "slug": "projects/http-server-prod",
+      "kind": "article",
+      "layout": "doc.shtml",
+      "oldRoute": "/projects/http-server-prod/",
+      "newRoute": "/projects/http-server-prod/",
+      "targetFile": "src/content/docs/projects/http-server-prod.md",
+      "title": "生产化 HTTP 服务器：超时、背压、静态文件安全与优雅关闭",
+      "description": "固定线程池 + 有界队列 503 背压、watchdog 读/写超时、防穿越与 dotfile 拦截的静态文件、真正不挂死的优雅关闭，完整代码在 examples 并有真实端口 e2e 测试。",
+      "legacyDate": "2026-12-24T18:34:00",
+      "updated": null,
+      "example": {
+        "type": "file",
+        "path": "examples/src/http_server_prod.zig",
+        "cwdLabel": "仓库根目录",
+        "command": "zig test examples/src/http_server_prod.zig"
+      },
+      "headingCount": 9,
+      "headings": [
+        {
+          "depth": 2,
+          "id": "diff",
+          "text": "1. 和「迷你 HTTP 服务器」有什么区别？",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "timeout",
+          "text": "2. 超时：没有它，背压只是把 503 发给正常用户",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "config",
+          "text": "3. 配置校验：只查非零等于没查",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "static",
+          "text": "4. 静态文件：先解码，再校验，拒 dotfile",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "backpressure",
+          "text": "5. 背压 503：要送达，也不能堵 accept",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "shutdown",
+          "text": "6. 优雅关闭：顺序对了才不挂死",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "e2e",
+          "text": "7. 端到端测试：真实端口，全部带 deadline",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "limits",
+          "text": "8. 已知限制",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "pitfalls",
+          "text": "9. 踩坑预警",
+          "occurrence": 0
+        }
+      ],
+      "explicitAnchors": [
+        {
+          "id": "diff",
+          "depth": 2,
+          "text": "1. 和「迷你 HTTP 服务器」有什么区别？",
+          "occurrence": 0
+        },
+        {
+          "id": "timeout",
+          "depth": 2,
+          "text": "2. 超时：没有它，背压只是把 503 发给正常用户",
+          "occurrence": 0
+        },
+        {
+          "id": "config",
+          "depth": 2,
+          "text": "3. 配置校验：只查非零等于没查",
+          "occurrence": 0
+        },
+        {
+          "id": "static",
+          "depth": 2,
+          "text": "4. 静态文件：先解码，再校验，拒 dotfile",
+          "occurrence": 0
+        },
+        {
+          "id": "backpressure",
+          "depth": 2,
+          "text": "5. 背压 503：要送达，也不能堵 accept",
+          "occurrence": 0
+        },
+        {
+          "id": "shutdown",
+          "depth": 2,
+          "text": "6. 优雅关闭：顺序对了才不挂死",
+          "occurrence": 0
+        },
+        {
+          "id": "e2e",
+          "depth": 2,
+          "text": "7. 端到端测试：真实端口，全部带 deadline",
+          "occurrence": 0
+        },
+        {
+          "id": "limits",
+          "depth": 2,
+          "text": "8. 已知限制",
+          "occurrence": 0
+        },
+        {
+          "id": "pitfalls",
+          "depth": 2,
+          "text": "9. 踩坑预警",
+          "occurrence": 0
+        }
+      ],
+      "codeBlockCount": 6,
+      "codeBlocks": [
+        {
+          "index": 0,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 17,
+          "sha256": "161028d8524fc2c0"
+        },
+        {
+          "index": 1,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 9,
+          "sha256": "3eeff289b99b5580"
+        },
+        {
+          "index": 2,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 16,
+          "sha256": "8c37e3b989cc81bd"
+        },
+        {
+          "index": 3,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 24,
+          "sha256": "bc240fd36640326d"
+        },
+        {
+          "index": 4,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 22,
+          "sha256": "043456fa16d1ea8c"
+        },
+        {
+          "index": 5,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 18,
+          "sha256": "396e312aee5d9338"
+        }
+      ],
+      "internalLinks": [
+        "/projects/http-server/",
+        "/stdlib/config/"
+      ],
+      "externalLinks": [],
+      "status": "migrated"
+    },
+    {
+      "sourceFile": "content/projects/http-server.smd",
+      "slug": "projects/http-server",
+      "kind": "article",
+      "layout": "doc.shtml",
+      "oldRoute": "/projects/http-server/",
+      "newRoute": "/projects/http-server/",
+      "targetFile": "src/content/docs/projects/http-server.md",
+      "title": "迷你 HTTP 服务器：请求解析、路由与协议层单测",
+      "description": "用 std.http.Server 处理 HTTP/1.1 请求，拆出可内存单测的协议层，再接到真实 TCP 监听上。",
+      "legacyDate": "2026-12-24T18:35:00",
+      "updated": null,
+      "example": {
+        "type": "file",
+        "path": "examples/src/http_server.zig",
+        "cwdLabel": "仓库根目录",
+        "command": "zig test examples/src/http_server.zig"
+      },
+      "headingCount": 7,
+      "headings": [
+        {
+          "depth": 2,
+          "id": "goal",
+          "text": "1. 我们要做什么，怎么用？",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "apis",
+          "text": "2. 提前看一眼标准库 API",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "arch",
+          "text": "3. 还是老配方：协议层与传输层分开",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "protocol",
+          "text": "4. 协议层：路由与响应（protocol.zig）",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "server",
+          "text": "5. 传输层与入口（server.zig / main.zig）",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "tests",
+          "text": "6. 不用开端口：协议层单测",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "next",
+          "text": "7. 往生产级再走一步",
+          "occurrence": 0
+        }
+      ],
+      "explicitAnchors": [
+        {
+          "id": "goal",
+          "depth": 2,
+          "text": "1. 我们要做什么，怎么用？",
+          "occurrence": 0
+        },
+        {
+          "id": "apis",
+          "depth": 2,
+          "text": "2. 提前看一眼标准库 API",
+          "occurrence": 0
+        },
+        {
+          "id": "arch",
+          "depth": 2,
+          "text": "3. 还是老配方：协议层与传输层分开",
+          "occurrence": 0
+        },
+        {
+          "id": "protocol",
+          "depth": 2,
+          "text": "4. 协议层：路由与响应（protocol.zig）",
+          "occurrence": 0
+        },
+        {
+          "id": "server",
+          "depth": 2,
+          "text": "5. 传输层与入口（server.zig / main.zig）",
+          "occurrence": 0
+        },
+        {
+          "id": "tests",
+          "depth": 2,
+          "text": "6. 不用开端口：协议层单测",
+          "occurrence": 0
+        },
+        {
+          "id": "next",
+          "depth": 2,
+          "text": "7. 往生产级再走一步",
+          "occurrence": 0
+        }
+      ],
+      "codeBlockCount": 8,
+      "codeBlocks": [
+        {
+          "index": 0,
+          "lang": "sh",
+          "info": "sh",
+          "lines": 5,
+          "sha256": "da250640fa16ddb7"
+        },
+        {
+          "index": 1,
+          "lang": "",
+          "info": "",
+          "lines": 5,
+          "sha256": "3d2318ac31004fdf"
+        },
+        {
+          "index": 2,
+          "lang": "",
+          "info": "",
+          "lines": 6,
+          "sha256": "44f8a6a7b78b7e22"
+        },
+        {
+          "index": 3,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 62,
+          "sha256": "c3b8dc63b11b08ce"
+        },
+        {
+          "index": 4,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 38,
+          "sha256": "7bdc8bc8199fc132"
+        },
+        {
+          "index": 5,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 18,
+          "sha256": "db0430fd5c7f0b9c"
+        },
+        {
+          "index": 6,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 30,
+          "sha256": "b0995a66b2b2d739"
+        },
+        {
+          "index": 7,
+          "lang": "sh",
+          "info": "sh",
+          "lines": 1,
+          "sha256": "5191bf7d6a861937"
+        }
+      ],
+      "internalLinks": [
+        "/projects/tcp-echo/",
+        "/projects/tcp-echo/",
+        "/stdlib/concurrency/",
+        "/projects/http-server-prod/"
+      ],
+      "externalLinks": [],
+      "status": "migrated"
+    },
+    {
+      "sourceFile": "content/projects/index.smd",
+      "slug": "projects",
+      "kind": "section",
+      "layout": "section.shtml",
+      "oldRoute": "/projects/",
+      "newRoute": "/projects/",
+      "targetFile": "src/content/docs/projects/index.md",
+      "title": "项目实战",
+      "description": "从 CLI、TCP、生产化 HTTP 服务器到 Mini-Pi Agent Harness 四篇收官，全部贯彻核心层零外部依赖直接可测。",
+      "legacyDate": "2026-12-24T19:10:00",
+      "updated": null,
+      "example": null,
+      "headingCount": 0,
+      "headings": [],
+      "explicitAnchors": [],
+      "codeBlockCount": 0,
+      "codeBlocks": [],
+      "internalLinks": [],
+      "externalLinks": [],
+      "status": "migrated"
+    },
+    {
+      "sourceFile": "content/projects/mini-pi-cli.smd",
+      "slug": "projects/mini-pi-cli",
+      "kind": "article",
+      "layout": "doc.shtml",
+      "oldRoute": "/projects/mini-pi-cli/",
+      "newRoute": "/projects/mini-pi-cli/",
+      "targetFile": "src/content/docs/projects/mini-pi-cli.md",
+      "title": "Mini-Pi（四）：交互式 CLI、轻量 ANSI 渲染与分层 Arena",
+      "description": "给 Mini-Pi 接上真正能跑的交互式外壳：环境变量与参数解析、TTY/NO_COLOR 自适应 ANSI 渲染、[y/N] bash 确认器与每轮 reset 的双 Arena REPL。",
+      "legacyDate": "2026-12-24T18:30:00",
+      "updated": null,
+      "example": {
+        "type": "file",
+        "path": "examples/src/mini_pi.zig",
+        "cwdLabel": "仓库根目录",
+        "command": "zig test examples/src/mini_pi.zig"
+      },
+      "headingCount": 7,
+      "headings": [
+        {
+          "depth": 2,
+          "id": "why-cli",
+          "text": "1. 为什么先做轻量 CLI，而不是全屏 TUI？",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "args",
+          "text": "2. CLI 参数解析与 TTY / NO_COLOR 开关",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "renderer",
+          "text": "3. TerminalRenderer：消费 Event 的轻量 ANSI 渲染器",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "approver",
+          "text": "4. PromptApprover：[y/N] 默认拒绝的 bash 确认器",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "repl",
+          "text": "5. 分层 Arena REPL：长会话不再只涨不放",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "tests",
+          "text": "6. 内存单测覆盖",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "limits",
+          "text": "7. 已知边界",
+          "occurrence": 0
+        }
+      ],
+      "explicitAnchors": [
+        {
+          "id": "why-cli",
+          "depth": 2,
+          "text": "1. 为什么先做轻量 CLI，而不是全屏 TUI？",
+          "occurrence": 0
+        },
+        {
+          "id": "args",
+          "depth": 2,
+          "text": "2. CLI 参数解析与 TTY / NO_COLOR 开关",
+          "occurrence": 0
+        },
+        {
+          "id": "renderer",
+          "depth": 2,
+          "text": "3. TerminalRenderer：消费 Event 的轻量 ANSI 渲染器",
+          "occurrence": 0
+        },
+        {
+          "id": "approver",
+          "depth": 2,
+          "text": "4. PromptApprover：[y/N] 默认拒绝的 bash 确认器",
+          "occurrence": 0
+        },
+        {
+          "id": "repl",
+          "depth": 2,
+          "text": "5. 分层 Arena REPL：长会话不再只涨不放",
+          "occurrence": 0
+        },
+        {
+          "id": "tests",
+          "depth": 2,
+          "text": "6. 内存单测覆盖",
+          "occurrence": 0
+        },
+        {
+          "id": "limits",
+          "depth": 2,
+          "text": "7. 已知边界",
+          "occurrence": 0
+        }
+      ],
+      "codeBlockCount": 4,
+      "codeBlocks": [
+        {
+          "index": 0,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 5,
+          "sha256": "61f115bbc4cdc6dd"
+        },
+        {
+          "index": 1,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 28,
+          "sha256": "e28fb864e655091d"
+        },
+        {
+          "index": 2,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 19,
+          "sha256": "301a1ad7008457e6"
+        },
+        {
+          "index": 3,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 10,
+          "sha256": "44a344a5e2bba75c"
+        }
+      ],
+      "internalLinks": [
+        "/projects/mini-pi-core/",
+        "/projects/mini-pi-sse/",
+        "/projects/mini-pi-session/"
+      ],
+      "externalLinks": [],
+      "status": "migrated"
+    },
+    {
+      "sourceFile": "content/projects/mini-pi-core.smd",
+      "slug": "projects/mini-pi-core",
+      "kind": "article",
+      "layout": "doc.shtml",
+      "oldRoute": "/projects/mini-pi-core/",
+      "newRoute": "/projects/mini-pi-core/",
+      "targetFile": "src/content/docs/projects/mini-pi-core.md",
+      "title": "Mini-Pi（一）：Agent Loop、工具抽象与 Mock 确定性单测",
+      "description": "借鉴 pi 的极简哲学，用 Zig 构建零外部依赖的 Coding Agent 核心循环、类型擦除 Tool/Provider 接口与确定性单测。",
+      "legacyDate": "2026-12-24T18:33:00",
+      "updated": null,
+      "example": {
+        "type": "file",
+        "path": "examples/src/mini_pi.zig",
+        "cwdLabel": "仓库根目录",
+        "command": "zig test examples/src/mini_pi.zig"
+      },
+      "headingCount": 7,
+      "headings": [
+        {
+          "depth": 2,
+          "id": "series",
+          "text": "1. 系列路线与为什么选 pi 风格？",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "flow",
+          "text": "2. 发送一条 prompt 后，发生了什么？",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "arch",
+          "text": "3. 核心模块边界（core 层）",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "types",
+          "text": "4. 消息模型与类型擦除接口",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "loop",
+          "text": "5. 有界 Agent Loop",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "tests",
+          "text": "6. 零 API Key 单测：MockProvider 验证多轮工具调用",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "meter",
+          "text": "7. Meter 与极简 prompt：把「省 token」变成可测量的实验",
+          "occurrence": 0
+        }
+      ],
+      "explicitAnchors": [
+        {
+          "id": "series",
+          "depth": 2,
+          "text": "1. 系列路线与为什么选 pi 风格？",
+          "occurrence": 0
+        },
+        {
+          "id": "flow",
+          "depth": 2,
+          "text": "2. 发送一条 prompt 后，发生了什么？",
+          "occurrence": 0
+        },
+        {
+          "id": "arch",
+          "depth": 2,
+          "text": "3. 核心模块边界（core 层）",
+          "occurrence": 0
+        },
+        {
+          "id": "types",
+          "depth": 2,
+          "text": "4. 消息模型与类型擦除接口",
+          "occurrence": 0
+        },
+        {
+          "id": "loop",
+          "depth": 2,
+          "text": "5. 有界 Agent Loop",
+          "occurrence": 0
+        },
+        {
+          "id": "tests",
+          "depth": 2,
+          "text": "6. 零 API Key 单测：MockProvider 验证多轮工具调用",
+          "occurrence": 0
+        },
+        {
+          "id": "meter",
+          "depth": 2,
+          "text": "7. Meter 与极简 prompt：把「省 token」变成可测量的实验",
+          "occurrence": 0
+        }
+      ],
+      "codeBlockCount": 8,
+      "codeBlocks": [
+        {
+          "index": 0,
+          "lang": "",
+          "info": "",
+          "lines": 36,
+          "sha256": "3dfe2413f1fcc5ac"
+        },
+        {
+          "index": 1,
+          "lang": "",
+          "info": "",
+          "lines": 3,
+          "sha256": "c05172bba8132e5e"
+        },
+        {
+          "index": 2,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 71,
+          "sha256": "755fe269e9cbc810"
+        },
+        {
+          "index": 3,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 25,
+          "sha256": "e19a6877271646e5"
+        },
+        {
+          "index": 4,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 49,
+          "sha256": "dec67b70015d9344"
+        },
+        {
+          "index": 5,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 52,
+          "sha256": "8d93c71219454183"
+        },
+        {
+          "index": 6,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 24,
+          "sha256": "3699466f2d188ca9"
+        },
+        {
+          "index": 7,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 13,
+          "sha256": "7dacf9bbacd3a2bc"
+        }
+      ],
+      "internalLinks": [
+        "/projects/mini-pi-sse/",
+        "/projects/mini-pi-session/",
+        "/projects/mini-pi-cli/"
+      ],
+      "externalLinks": [],
+      "status": "migrated"
+    },
+    {
+      "sourceFile": "content/projects/mini-pi-session.smd",
+      "slug": "projects/mini-pi-session",
+      "kind": "article",
+      "layout": "doc.shtml",
+      "oldRoute": "/projects/mini-pi-session/",
+      "newRoute": "/projects/mini-pi-session/",
+      "targetFile": "src/content/docs/projects/mini-pi-session.md",
+      "title": "Mini-Pi（三）：JSONL 会话持久化与本地 SSE 收官联调",
+      "description": "append-only JSONL 会话：尾行修复闭环、中间坏行报错、0600 权限与文件锁；本地 Mock SSE 服务端校验 Authorization 与 tools 定义后跑通端到端。",
+      "legacyDate": "2026-12-24T18:31:00",
+      "updated": null,
+      "example": {
+        "type": "file",
+        "path": "examples/src/mini_pi.zig",
+        "cwdLabel": "仓库根目录",
+        "command": "zig test examples/src/mini_pi.zig"
+      },
+      "headingCount": 4,
+      "headings": [
+        {
+          "depth": 2,
+          "id": "why-jsonl",
+          "text": "1. 为什么 pi 用 Append-Only JSONL 存会话？",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "store",
+          "text": "2. SessionStore：尾行修复是闭环，不是容忍",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "e2e",
+          "text": "3. 收官联调：mock 必须校验请求，不能假绿",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "next",
+          "text": "4. 再往真实日常工具走一步",
+          "occurrence": 0
+        }
+      ],
+      "explicitAnchors": [
+        {
+          "id": "why-jsonl",
+          "depth": 2,
+          "text": "1. 为什么 pi 用 Append-Only JSONL 存会话？",
+          "occurrence": 0
+        },
+        {
+          "id": "store",
+          "depth": 2,
+          "text": "2. SessionStore：尾行修复是闭环，不是容忍",
+          "occurrence": 0
+        },
+        {
+          "id": "e2e",
+          "depth": 2,
+          "text": "3. 收官联调：mock 必须校验请求，不能假绿",
+          "occurrence": 0
+        },
+        {
+          "id": "next",
+          "depth": 2,
+          "text": "4. 再往真实日常工具走一步",
+          "occurrence": 0
+        }
+      ],
+      "codeBlockCount": 2,
+      "codeBlocks": [
+        {
+          "index": 0,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 12,
+          "sha256": "18eb3c0b256d2e94"
+        },
+        {
+          "index": 1,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 18,
+          "sha256": "c10540bc3211542c"
+        }
+      ],
+      "internalLinks": [
+        "/projects/mini-pi-core/",
+        "/projects/mini-pi-sse/",
+        "/projects/mini-pi-cli/"
+      ],
+      "externalLinks": [],
+      "status": "migrated"
+    },
+    {
+      "sourceFile": "content/projects/mini-pi-sse.smd",
+      "slug": "projects/mini-pi-sse",
+      "kind": "article",
+      "layout": "doc.shtml",
+      "oldRoute": "/projects/mini-pi-sse/",
+      "newRoute": "/projects/mini-pi-sse/",
+      "targetFile": "src/content/docs/projects/mini-pi-sse.md",
+      "title": "Mini-Pi（二）：流式 HTTP/SSE 客户端与工具权限模型",
+      "description": "用可扩容按行读取解析 OpenAI-compatible SSE、请求体真正带 tools 定义；read/write/edit 是路径沙箱，bash 不是沙箱、靠确认+超时+环境白名单保命。",
+      "legacyDate": "2026-12-24T18:32:00",
+      "updated": null,
+      "example": {
+        "type": "file",
+        "path": "examples/src/mini_pi.zig",
+        "cwdLabel": "仓库根目录",
+        "command": "zig test examples/src/mini_pi.zig"
+      },
+      "headingCount": 7,
+      "headings": [
+        {
+          "depth": 2,
+          "id": "goal",
+          "text": "1. 这一篇要解决哪两件事？",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "what-is-sse",
+          "text": "2. 先认识 SSE：它是什么？",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "sse",
+          "text": "3. SSE 解析：先修长行，再谈健壮性",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "client",
+          "text": "4. 请求体必须带 tools（OpenAiProvider）",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "tools",
+          "text": "5. 工具权限模型：三个沙箱 + 一个不是",
+          "occurrence": 0
+        },
+        {
+          "depth": 3,
+          "id": null,
+          "text": "路径沙箱",
+          "occurrence": 0
+        },
+        {
+          "depth": 3,
+          "id": null,
+          "text": "bash：确认 + 超时 + 环境白名单",
+          "occurrence": 0
+        }
+      ],
+      "explicitAnchors": [
+        {
+          "id": "goal",
+          "depth": 2,
+          "text": "1. 这一篇要解决哪两件事？",
+          "occurrence": 0
+        },
+        {
+          "id": "what-is-sse",
+          "depth": 2,
+          "text": "2. 先认识 SSE：它是什么？",
+          "occurrence": 0
+        },
+        {
+          "id": "sse",
+          "depth": 2,
+          "text": "3. SSE 解析：先修长行，再谈健壮性",
+          "occurrence": 0
+        },
+        {
+          "id": "client",
+          "depth": 2,
+          "text": "4. 请求体必须带 tools（OpenAiProvider）",
+          "occurrence": 0
+        },
+        {
+          "id": "tools",
+          "depth": 2,
+          "text": "5. 工具权限模型：三个沙箱 + 一个不是",
+          "occurrence": 0
+        }
+      ],
+      "codeBlockCount": 5,
+      "codeBlocks": [
+        {
+          "index": 0,
+          "lang": "",
+          "info": "",
+          "lines": 5,
+          "sha256": "bfb1bf6937184f1e"
+        },
+        {
+          "index": 1,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 21,
+          "sha256": "a56e75c663477327"
+        },
+        {
+          "index": 2,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 27,
+          "sha256": "cec8d2b6880799bb"
+        },
+        {
+          "index": 3,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 14,
+          "sha256": "1e4ad753b2146c18"
+        },
+        {
+          "index": 4,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 44,
+          "sha256": "3b7b38be9455fa9e"
+        }
+      ],
+      "internalLinks": [
+        "/projects/mini-pi-core/"
+      ],
+      "externalLinks": [],
+      "status": "migrated"
+    },
+    {
+      "sourceFile": "content/projects/minigrep.smd",
+      "slug": "projects/minigrep",
+      "kind": "article",
+      "layout": "doc.shtml",
+      "oldRoute": "/projects/minigrep/",
+      "newRoute": "/projects/minigrep/",
+      "targetFile": "src/content/docs/projects/minigrep.md",
+      "title": "minigrep：CLI 分层与可测试架构",
+      "description": "亲手做一个命令行文本搜索小工具，学会把参数解析、搜索逻辑和文件 I/O 拆开，让核心代码不用碰磁盘就能跑单测。",
+      "legacyDate": "2026-12-24T18:37:00",
+      "updated": null,
+      "example": {
+        "type": "file",
+        "path": "examples/src/minigrep.zig",
+        "cwdLabel": "仓库根目录",
+        "command": "zig test examples/src/minigrep.zig"
+      },
+      "headingCount": 8,
+      "headings": [
+        {
+          "depth": 2,
+          "id": "goal",
+          "text": "1. 我们要做什么，怎么用？",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "apis",
+          "text": "2. 提前看一眼用到的标准库 API",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "arch",
+          "text": "3. 为什么要分层，而不是全写进 main.zig？",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "config",
+          "text": "4. 第一层：参数解析（config.zig）",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "search",
+          "text": "5. 第二层：核心搜索逻辑（search.zig）",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "main",
+          "text": "6. 第三层：薄入口（main.zig）",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "tests",
+          "text": "7. 单元测试：零磁盘 I/O 秒跑验证",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "summary",
+          "text": "8. 小结",
+          "occurrence": 0
+        }
+      ],
+      "explicitAnchors": [
+        {
+          "id": "goal",
+          "depth": 2,
+          "text": "1. 我们要做什么，怎么用？",
+          "occurrence": 0
+        },
+        {
+          "id": "apis",
+          "depth": 2,
+          "text": "2. 提前看一眼用到的标准库 API",
+          "occurrence": 0
+        },
+        {
+          "id": "arch",
+          "depth": 2,
+          "text": "3. 为什么要分层，而不是全写进 main.zig？",
+          "occurrence": 0
+        },
+        {
+          "id": "config",
+          "depth": 2,
+          "text": "4. 第一层：参数解析（config.zig）",
+          "occurrence": 0
+        },
+        {
+          "id": "search",
+          "depth": 2,
+          "text": "5. 第二层：核心搜索逻辑（search.zig）",
+          "occurrence": 0
+        },
+        {
+          "id": "main",
+          "depth": 2,
+          "text": "6. 第三层：薄入口（main.zig）",
+          "occurrence": 0
+        },
+        {
+          "id": "tests",
+          "depth": 2,
+          "text": "7. 单元测试：零磁盘 I/O 秒跑验证",
+          "occurrence": 0
+        },
+        {
+          "id": "summary",
+          "depth": 2,
+          "text": "8. 小结",
+          "occurrence": 0
+        }
+      ],
+      "codeBlockCount": 7,
+      "codeBlocks": [
+        {
+          "index": 0,
+          "lang": "sh",
+          "info": "sh",
+          "lines": 5,
+          "sha256": "efb77a3417faabcd"
+        },
+        {
+          "index": 1,
+          "lang": "",
+          "info": "",
+          "lines": 2,
+          "sha256": "26bdb63e641fe6fe"
+        },
+        {
+          "index": 2,
+          "lang": "",
+          "info": "",
+          "lines": 6,
+          "sha256": "714886e876a75fdc"
+        },
+        {
+          "index": 3,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 30,
+          "sha256": "ae7e02640112b550"
+        },
+        {
+          "index": 4,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 25,
+          "sha256": "5828d90a2aea5498"
+        },
+        {
+          "index": 5,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 22,
+          "sha256": "229fff180ed13480"
+        },
+        {
+          "index": 6,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 22,
+          "sha256": "9eba67cc4f4a45e6"
+        }
+      ],
+      "internalLinks": [
+        "/syntax/",
+        "/stdlib/io/",
+        "/stdlib/io/",
+        "/stdlib/io/",
+        "/stdlib/mem/",
+        "/stdlib/testing/"
+      ],
+      "externalLinks": [],
+      "status": "migrated"
+    },
+    {
+      "sourceFile": "content/projects/tcp-echo.smd",
+      "slug": "projects/tcp-echo",
+      "kind": "article",
+      "layout": "doc.shtml",
+      "oldRoute": "/projects/tcp-echo/",
+      "newRoute": "/projects/tcp-echo/",
+      "targetFile": "src/content/docs/projects/tcp-echo.md",
+      "title": "TCP Echo 服务：协议层与传输层解耦",
+      "description": "写一个支持并发连接和 quit 退出的 TCP 回显服务器，并把协议逻辑从 socket 里拆出来直接用内存单测。",
+      "legacyDate": "2026-12-24T18:36:00",
+      "updated": null,
+      "example": {
+        "type": "file",
+        "path": "examples/src/tcp_echo.zig",
+        "cwdLabel": "仓库根目录",
+        "command": "zig test examples/src/tcp_echo.zig"
+      },
+      "headingCount": 7,
+      "headings": [
+        {
+          "depth": 2,
+          "id": "goal",
+          "text": "1. 我们要做什么，怎么用？",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "apis",
+          "text": "2. 提前看一眼用到的标准库 API",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "arch",
+          "text": "3. 为什么要把协议层和传输层分开？",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "protocol",
+          "text": "4. 协议层（protocol.zig）：只管怎么对话",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "server",
+          "text": "5. 传输层（server.zig）：只管连接和并发",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "test",
+          "text": "6. 不用开端口，直接单测协议层",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "next",
+          "text": "7. 往生产级再走一步",
+          "occurrence": 0
+        }
+      ],
+      "explicitAnchors": [
+        {
+          "id": "goal",
+          "depth": 2,
+          "text": "1. 我们要做什么，怎么用？",
+          "occurrence": 0
+        },
+        {
+          "id": "apis",
+          "depth": 2,
+          "text": "2. 提前看一眼用到的标准库 API",
+          "occurrence": 0
+        },
+        {
+          "id": "arch",
+          "depth": 2,
+          "text": "3. 为什么要把协议层和传输层分开？",
+          "occurrence": 0
+        },
+        {
+          "id": "protocol",
+          "depth": 2,
+          "text": "4. 协议层（protocol.zig）：只管怎么对话",
+          "occurrence": 0
+        },
+        {
+          "id": "server",
+          "depth": 2,
+          "text": "5. 传输层（server.zig）：只管连接和并发",
+          "occurrence": 0
+        },
+        {
+          "id": "test",
+          "depth": 2,
+          "text": "6. 不用开端口，直接单测协议层",
+          "occurrence": 0
+        },
+        {
+          "id": "next",
+          "depth": 2,
+          "text": "7. 往生产级再走一步",
+          "occurrence": 0
+        }
+      ],
+      "codeBlockCount": 5,
+      "codeBlocks": [
+        {
+          "index": 0,
+          "lang": "sh",
+          "info": "sh",
+          "lines": 7,
+          "sha256": "a85512247cd989df"
+        },
+        {
+          "index": 1,
+          "lang": "",
+          "info": "",
+          "lines": 5,
+          "sha256": "828ce1476e6dd2f3"
+        },
+        {
+          "index": 2,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 21,
+          "sha256": "f4ad08ecbf5a43ae"
+        },
+        {
+          "index": 3,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 35,
+          "sha256": "7f91f4d449db498e"
+        },
+        {
+          "index": 4,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 10,
+          "sha256": "e7b39a18f5854d84"
+        }
+      ],
+      "internalLinks": [
+        "/stdlib/io/",
+        "/stdlib/io/",
+        "/projects/minigrep/",
+        "/stdlib/mem/",
+        "/stdlib/concurrency/",
+        "/stdlib/errors-logging/",
+        "/projects/http-server/",
+        "/projects/http-server-prod/"
+      ],
+      "externalLinks": [],
+      "status": "migrated"
+    },
+    {
+      "sourceFile": "content/reading/index.smd",
+      "slug": "reading",
+      "kind": "section",
+      "layout": "section.shtml",
+      "oldRoute": "/reading/",
+      "newRoute": "/reading/",
+      "targetFile": "src/content/docs/reading/index.md",
+      "title": "经典项目导读",
+      "description": "拆解真实开源 Zig 项目里的地道工程写法：从数据驻留、packed 键、Arena 复用到并发调度。",
+      "legacyDate": "2026-12-24T19:05:00",
+      "updated": null,
+      "example": null,
+      "headingCount": 0,
+      "headings": [],
+      "explicitAnchors": [],
+      "codeBlockCount": 0,
+      "codeBlocks": [],
+      "internalLinks": [],
+      "externalLinks": [],
+      "status": "migrated"
+    },
+    {
+      "sourceFile": "content/reading/zine.smd",
+      "slug": "reading/zine",
+      "kind": "article",
+      "layout": "doc.shtml",
+      "oldRoute": "/reading/zine/",
+      "newRoute": "/reading/zine/",
+      "targetFile": "src/content/docs/reading/zine.md",
+      "title": "Zine 源码导读：驻留表、packed 组合键与任务 Arena 复用",
+      "description": "拆解 kristoff-it/zine v0.14.1 的三个高频工程写法：enum(u32) 句柄驻留表、8 字节 packed PathName 键、tagged union 任务分发与 Arena 容量复用。",
+      "legacyDate": "2026-12-24T18:20:00",
+      "updated": "2026-12-28",
+      "example": {
+        "type": "file",
+        "path": "examples/src/zine_patterns.zig",
+        "cwdLabel": "仓库根目录",
+        "command": "zig test examples/src/zine_patterns.zig"
+      },
+      "headingCount": 5,
+      "headings": [
+        {
+          "depth": 2,
+          "id": "interning",
+          "text": "1. 驻留表：用 enum(u32) 句柄消灭满屏字符串指针",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "pathname",
+          "text": "2. packed struct 组合键 + 零分配 {f} Formatter",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "worker",
+          "text": "3. tagged union 任务分发 + 单任务 Arena 复用",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "notes",
+          "text": "4. 读源码顺手记下的小提醒",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "run",
+          "text": "5. 本地复现",
+          "occurrence": 0
+        }
+      ],
+      "explicitAnchors": [
+        {
+          "id": "interning",
+          "depth": 2,
+          "text": "1. 驻留表：用 enum(u32) 句柄消灭满屏字符串指针",
+          "occurrence": 0
+        },
+        {
+          "id": "pathname",
+          "depth": 2,
+          "text": "2. packed struct 组合键 + 零分配 {f} Formatter",
+          "occurrence": 0
+        },
+        {
+          "id": "worker",
+          "depth": 2,
+          "text": "3. tagged union 任务分发 + 单任务 Arena 复用",
+          "occurrence": 0
+        },
+        {
+          "id": "notes",
+          "depth": 2,
+          "text": "4. 读源码顺手记下的小提醒",
+          "occurrence": 0
+        },
+        {
+          "id": "run",
+          "depth": 2,
+          "text": "5. 本地复现",
+          "occurrence": 0
+        }
+      ],
+      "codeBlockCount": 4,
+      "codeBlocks": [
+        {
+          "index": 0,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 18,
+          "sha256": "c41593dc2a7bf480"
+        },
+        {
+          "index": 1,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 23,
+          "sha256": "df0737240d753a94"
+        },
+        {
+          "index": 2,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 5,
+          "sha256": "5e26a7503c9a623b"
+        },
+        {
+          "index": 3,
+          "lang": "sh",
+          "info": "sh",
+          "lines": 2,
+          "sha256": "7f8cfcd430363b5f"
+        }
+      ],
+      "internalLinks": [
+        "/stdlib/data-structures/"
+      ],
+      "externalLinks": [
+        "https://github.com/kristoff-it/zine"
+      ],
+      "status": "migrated"
+    },
+    {
+      "sourceFile": "content/stdlib/allocators.smd",
+      "slug": "stdlib/allocators",
+      "kind": "article",
+      "layout": "doc.shtml",
+      "oldRoute": "/stdlib/allocators/",
+      "newRoute": "/stdlib/allocators/",
+      "targetFile": "src/content/docs/stdlib/allocators.md",
+      "title": "分配器实战：选型、生命周期与防泄漏",
+      "description": "分清 SafeAllocator、ArenaAllocator、FixedBufferAllocator 与 BufferFirstAllocator 的使用场景与所有权惯例。",
+      "legacyDate": "2026-12-24T18:58:00",
+      "updated": null,
+      "example": {
+        "type": "file",
+        "path": "examples/src/allocators.zig",
+        "cwdLabel": "仓库根目录",
+        "command": "zig test examples/src/allocators.zig"
+      },
+      "headingCount": 5,
+      "headings": [
+        {
+          "depth": 2,
+          "id": "overview",
+          "text": "1. 核心原则：选对分配器比抠细节更重要",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "safe",
+          "text": "2. SafeAllocator：开发期抓泄漏神器",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "arena",
+          "text": "3. ArenaAllocator：一把梭释放的快乐",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "fba",
+          "text": "4. FixedBufferAllocator 与 BufferFirstAllocator",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "ownership",
+          "text": "5. 所有权惯例与踩坑",
+          "occurrence": 0
+        }
+      ],
+      "explicitAnchors": [
+        {
+          "id": "overview",
+          "depth": 2,
+          "text": "1. 核心原则：选对分配器比抠细节更重要",
+          "occurrence": 0
+        },
+        {
+          "id": "safe",
+          "depth": 2,
+          "text": "2. SafeAllocator：开发期抓泄漏神器",
+          "occurrence": 0
+        },
+        {
+          "id": "arena",
+          "depth": 2,
+          "text": "3. ArenaAllocator：一把梭释放的快乐",
+          "occurrence": 0
+        },
+        {
+          "id": "fba",
+          "depth": 2,
+          "text": "4. FixedBufferAllocator 与 BufferFirstAllocator",
+          "occurrence": 0
+        },
+        {
+          "id": "ownership",
+          "depth": 2,
+          "text": "5. 所有权惯例与踩坑",
+          "occurrence": 0
+        }
+      ],
+      "codeBlockCount": 5,
+      "codeBlocks": [
+        {
+          "index": 0,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 14,
+          "sha256": "fd3403cf87ed7dd5"
+        },
+        {
+          "index": 1,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 15,
+          "sha256": "e6e5d20a9b8988dc"
+        },
+        {
+          "index": 2,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 12,
+          "sha256": "179b51342a3361ce"
+        },
+        {
+          "index": 3,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 19,
+          "sha256": "07a12fd626f10923"
+        },
+        {
+          "index": 4,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 11,
+          "sha256": "b2b238602dd04e3a"
+        }
+      ],
+      "internalLinks": [
+        "/syntax/#anyopaque"
+      ],
+      "externalLinks": [],
+      "status": "migrated"
+    },
+    {
+      "sourceFile": "content/stdlib/concurrency.smd",
+      "slug": "stdlib/concurrency",
+      "kind": "article",
+      "layout": "doc.shtml",
+      "oldRoute": "/stdlib/concurrency/",
+      "newRoute": "/stdlib/concurrency/",
+      "targetFile": "src/content/docs/stdlib/concurrency.md",
+      "title": "并发实战：线程、锁、条件变量与线程池",
+      "description": "从 std.Thread 到 Io.Mutex/Condition，再到可复用的固定线程池；把并发原语和真实任务调度串起来。",
+      "legacyDate": "2026-12-24T18:46:00",
+      "updated": null,
+      "example": {
+        "type": "file",
+        "path": "examples/src/concurrency.zig",
+        "cwdLabel": "仓库根目录",
+        "command": "zig test examples/src/concurrency.zig"
+      },
+      "headingCount": 6,
+      "headings": [
+        {
+          "depth": 2,
+          "id": "overview",
+          "text": "1. 先看清并发工具箱",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "threads",
+          "text": "2. 创建线程与原子计数",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "mutex",
+          "text": "3. 用 Io.Mutex 保护临界区",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "condition",
+          "text": "4. 条件变量：等待“队列非空”",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "thread-pool",
+          "text": "5. 固定线程池：把 Task 丢进队列",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "pitfalls",
+          "text": "6. 踩坑预警",
+          "occurrence": 0
+        }
+      ],
+      "explicitAnchors": [
+        {
+          "id": "overview",
+          "depth": 2,
+          "text": "1. 先看清并发工具箱",
+          "occurrence": 0
+        },
+        {
+          "id": "threads",
+          "depth": 2,
+          "text": "2. 创建线程与原子计数",
+          "occurrence": 0
+        },
+        {
+          "id": "mutex",
+          "depth": 2,
+          "text": "3. 用 Io.Mutex 保护临界区",
+          "occurrence": 0
+        },
+        {
+          "id": "condition",
+          "depth": 2,
+          "text": "4. 条件变量：等待“队列非空”",
+          "occurrence": 0
+        },
+        {
+          "id": "thread-pool",
+          "depth": 2,
+          "text": "5. 固定线程池：把 Task 丢进队列",
+          "occurrence": 0
+        },
+        {
+          "id": "pitfalls",
+          "depth": 2,
+          "text": "6. 踩坑预警",
+          "occurrence": 0
+        }
+      ],
+      "codeBlockCount": 4,
+      "codeBlocks": [
+        {
+          "index": 0,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 22,
+          "sha256": "6d4df2dea3871600"
+        },
+        {
+          "index": 1,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 40,
+          "sha256": "0f525cb247f8b1d2"
+        },
+        {
+          "index": 2,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 102,
+          "sha256": "b176c5d8666f3209"
+        },
+        {
+          "index": 3,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 29,
+          "sha256": "6e9a0473f9bde38c"
+        }
+      ],
+      "internalLinks": [
+        "/stdlib/data-structures/"
+      ],
+      "externalLinks": [],
+      "status": "migrated"
+    },
+    {
+      "sourceFile": "content/stdlib/config.smd",
+      "slug": "stdlib/config",
+      "kind": "article",
+      "layout": "doc.shtml",
+      "oldRoute": "/stdlib/config/",
+      "newRoute": "/stdlib/config/",
+      "targetFile": "src/content/docs/stdlib/config.md",
+      "title": "配置管理实战：默认值、JSON 与环境变量分层",
+      "description": "用 PartialConfig 合并默认值与 JSON、用 std.process.Environ.Map 覆盖环境变量，做到语义校验与失败不半更新。",
+      "legacyDate": "2026-12-24T18:51:00",
+      "updated": null,
+      "example": {
+        "type": "file",
+        "path": "examples/src/config.zig",
+        "cwdLabel": "仓库根目录",
+        "command": "zig test examples/src/config.zig"
+      },
+      "headingCount": 4,
+      "headings": [
+        {
+          "depth": 2,
+          "id": "layers",
+          "text": "1. 四层配置优先级",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "config",
+          "text": "2. 合并默认值、JSON 文件与环境变量",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "tests",
+          "text": "3. 测试覆盖：缺失文件、局部覆盖、半更新防护与语义校验",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "ownership",
+          "text": "4. 接回 main(init) 与所有权提醒",
+          "occurrence": 0
+        }
+      ],
+      "explicitAnchors": [
+        {
+          "id": "layers",
+          "depth": 2,
+          "text": "1. 四层配置优先级",
+          "occurrence": 0
+        },
+        {
+          "id": "config",
+          "depth": 2,
+          "text": "2. 合并默认值、JSON 文件与环境变量",
+          "occurrence": 0
+        },
+        {
+          "id": "tests",
+          "depth": 2,
+          "text": "3. 测试覆盖：缺失文件、局部覆盖、半更新防护与语义校验",
+          "occurrence": 0
+        },
+        {
+          "id": "ownership",
+          "depth": 2,
+          "text": "4. 接回 main(init) 与所有权提醒",
+          "occurrence": 0
+        }
+      ],
+      "codeBlockCount": 2,
+      "codeBlocks": [
+        {
+          "index": 0,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 80,
+          "sha256": "dbc3bca1a632acbe"
+        },
+        {
+          "index": 1,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 47,
+          "sha256": "641a868babd3e09a"
+        }
+      ],
+      "internalLinks": [
+        "/projects/minigrep/",
+        "/stdlib/fs/#atomic",
+        "/stdlib/json/#value"
+      ],
+      "externalLinks": [],
+      "status": "migrated"
+    },
+    {
+      "sourceFile": "content/stdlib/containers.smd",
+      "slug": "stdlib/containers",
+      "kind": "article",
+      "layout": "doc.shtml",
+      "oldRoute": "/stdlib/containers/",
+      "newRoute": "/stdlib/containers/",
+      "targetFile": "src/content/docs/stdlib/containers.md",
+      "title": "常用集合容器：ArrayList、HashMap 与 ArrayHashMap",
+      "description": "掌握 Zig 非托管 ArrayList、StringHashMap / AutoHashMap 生命周期、保序 ArrayHashMap、自定义 Context 以及常用轻量集合选型。",
+      "legacyDate": "2026-12-24T18:56:00",
+      "updated": null,
+      "example": {
+        "type": "file",
+        "path": "examples/src/containers.zig",
+        "cwdLabel": "仓库根目录",
+        "command": "zig test examples/src/containers.zig"
+      },
+      "headingCount": 5,
+      "headings": [
+        {
+          "depth": 2,
+          "id": "arraylist",
+          "text": "1. ArrayList：默认非托管写法",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "hashmap",
+          "text": "2. StringHashMap 与 AutoHashMap：key 生命周期最容易踩坑",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "array-hashmap",
+          "text": "3. 保序哈希表：std.array_hash_map",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "context",
+          "text": "4. 自定义 HashMap Context",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "more",
+          "text": "5. 其他常用轻量集合速览",
+          "occurrence": 0
+        }
+      ],
+      "explicitAnchors": [
+        {
+          "id": "arraylist",
+          "depth": 2,
+          "text": "1. ArrayList：默认非托管写法",
+          "occurrence": 0
+        },
+        {
+          "id": "hashmap",
+          "depth": 2,
+          "text": "2. StringHashMap 与 AutoHashMap：key 生命周期最容易踩坑",
+          "occurrence": 0
+        },
+        {
+          "id": "array-hashmap",
+          "depth": 2,
+          "text": "3. 保序哈希表：std.array_hash_map",
+          "occurrence": 0
+        },
+        {
+          "id": "context",
+          "depth": 2,
+          "text": "4. 自定义 HashMap Context",
+          "occurrence": 0
+        },
+        {
+          "id": "more",
+          "depth": 2,
+          "text": "5. 其他常用轻量集合速览",
+          "occurrence": 0
+        }
+      ],
+      "codeBlockCount": 6,
+      "codeBlocks": [
+        {
+          "index": 0,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 19,
+          "sha256": "c76fef8f98e7e102"
+        },
+        {
+          "index": 1,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 8,
+          "sha256": "f0fdc7026274abd9"
+        },
+        {
+          "index": 2,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 21,
+          "sha256": "53ea948432b56314"
+        },
+        {
+          "index": 3,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 8,
+          "sha256": "f04e45bba0d71c26"
+        },
+        {
+          "index": 4,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 14,
+          "sha256": "9015c6ee74b605ff"
+        },
+        {
+          "index": 5,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 23,
+          "sha256": "e140cd00d4be9cb6"
+        }
+      ],
+      "internalLinks": [
+        "/stdlib/mem/",
+        "/stdlib/fmt/",
+        "/stdlib/json/",
+        "/stdlib/data-structures/"
+      ],
+      "externalLinks": [],
+      "status": "migrated"
+    },
+    {
+      "sourceFile": "content/stdlib/data-structures.smd",
+      "slug": "stdlib/data-structures",
+      "kind": "article",
+      "layout": "doc.shtml",
+      "oldRoute": "/stdlib/data-structures/",
+      "newRoute": "/stdlib/data-structures/",
+      "targetFile": "src/content/docs/stdlib/data-structures.md",
+      "title": "数据结构实战：LRU Cache 与线程安全任务队列",
+      "description": "手写泛型 LruCache（HashMap + 双向链表）和基于 Io.Mutex/Condition 的有界任务队列，并验证 O(1) 淘汰与生产者消费者。",
+      "legacyDate": "2026-12-24T18:45:00",
+      "updated": null,
+      "example": {
+        "type": "file",
+        "path": "examples/src/data_structures.zig",
+        "cwdLabel": "仓库根目录",
+        "command": "zig test examples/src/data_structures.zig"
+      },
+      "headingCount": 6,
+      "headings": [
+        {
+          "depth": 2,
+          "id": "overview",
+          "text": "1. 为什么是这两个结构？",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "lru-design",
+          "text": "2. LRU Cache：HashMap + 双向链表",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "lru-tests",
+          "text": "3. LRU 测试：命中会刷新顺序",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "task-queue",
+          "text": "4. 线程安全有界任务队列",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "queue-tests",
+          "text": "5. 生产者消费者测试",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "pitfalls",
+          "text": "6. 踩坑预警",
+          "occurrence": 0
+        }
+      ],
+      "explicitAnchors": [
+        {
+          "id": "overview",
+          "depth": 2,
+          "text": "1. 为什么是这两个结构？",
+          "occurrence": 0
+        },
+        {
+          "id": "lru-design",
+          "depth": 2,
+          "text": "2. LRU Cache：HashMap + 双向链表",
+          "occurrence": 0
+        },
+        {
+          "id": "lru-tests",
+          "depth": 2,
+          "text": "3. LRU 测试：命中会刷新顺序",
+          "occurrence": 0
+        },
+        {
+          "id": "task-queue",
+          "depth": 2,
+          "text": "4. 线程安全有界任务队列",
+          "occurrence": 0
+        },
+        {
+          "id": "queue-tests",
+          "depth": 2,
+          "text": "5. 生产者消费者测试",
+          "occurrence": 0
+        },
+        {
+          "id": "pitfalls",
+          "depth": 2,
+          "text": "6. 踩坑预警",
+          "occurrence": 0
+        }
+      ],
+      "codeBlockCount": 4,
+      "codeBlocks": [
+        {
+          "index": 0,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 113,
+          "sha256": "dc5cdb6241ca6c3e"
+        },
+        {
+          "index": 1,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 28,
+          "sha256": "1ab62eacb5690bb8"
+        },
+        {
+          "index": 2,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 68,
+          "sha256": "bfecc378b97e4474"
+        },
+        {
+          "index": 3,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 49,
+          "sha256": "9d716bf5a6c77598"
+        }
+      ],
+      "internalLinks": [
+        "/stdlib/concurrency/"
+      ],
+      "externalLinks": [],
+      "status": "migrated"
+    },
+    {
+      "sourceFile": "content/stdlib/errors-logging.smd",
+      "slug": "stdlib/errors-logging",
+      "kind": "article",
+      "layout": "doc.shtml",
+      "oldRoute": "/stdlib/errors-logging/",
+      "newRoute": "/stdlib/errors-logging/",
+      "targetFile": "src/content/docs/stdlib/errors-logging.md",
+      "title": "错误处理、资源管理与日志：让失败不泄漏资源",
+      "description": "错误集设计、try/catch/switch、defer/errdefer、std.log 作用域日志与 CLI 退出码，一次理清。",
+      "legacyDate": "2026-12-24T18:59:00",
+      "updated": null,
+      "example": {
+        "type": "file",
+        "path": "examples/src/errors_logging.zig",
+        "cwdLabel": "仓库根目录",
+        "command": "zig test examples/src/errors_logging.zig"
+      },
+      "headingCount": 6,
+      "headings": [
+        {
+          "depth": 2,
+          "id": "error-sets",
+          "text": "1. 先把错误当值看",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "handling",
+          "text": "2. try / catch / if-else：三种处理姿势",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "defer",
+          "text": "3. defer 与 errdefer：资源释放的两把锁",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "logging",
+          "text": "4. 作用域日志：std.log",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "cli",
+          "text": "5. CLI 顶层错误收口与退出码",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "pitfalls",
+          "text": "6. 踩坑预警",
+          "occurrence": 0
+        }
+      ],
+      "explicitAnchors": [
+        {
+          "id": "error-sets",
+          "depth": 2,
+          "text": "1. 先把错误当值看",
+          "occurrence": 0
+        },
+        {
+          "id": "handling",
+          "depth": 2,
+          "text": "2. try / catch / if-else：三种处理姿势",
+          "occurrence": 0
+        },
+        {
+          "id": "defer",
+          "depth": 2,
+          "text": "3. defer 与 errdefer：资源释放的两把锁",
+          "occurrence": 0
+        },
+        {
+          "id": "logging",
+          "depth": 2,
+          "text": "4. 作用域日志：std.log",
+          "occurrence": 0
+        },
+        {
+          "id": "cli",
+          "depth": 2,
+          "text": "5. CLI 顶层错误收口与退出码",
+          "occurrence": 0
+        },
+        {
+          "id": "pitfalls",
+          "depth": 2,
+          "text": "6. 踩坑预警",
+          "occurrence": 0
+        }
+      ],
+      "codeBlockCount": 6,
+      "codeBlocks": [
+        {
+          "index": 0,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 24,
+          "sha256": "9a281278dca9a502"
+        },
+        {
+          "index": 1,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 27,
+          "sha256": "1c53abae9ea201eb"
+        },
+        {
+          "index": 2,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 30,
+          "sha256": "ddab6318bfeb053b"
+        },
+        {
+          "index": 3,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 18,
+          "sha256": "d2c616f93d4995f8"
+        },
+        {
+          "index": 4,
+          "lang": "",
+          "info": "",
+          "lines": 3,
+          "sha256": "be9df49f8a525ccb"
+        },
+        {
+          "index": 5,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 19,
+          "sha256": "ff3d22b95fe6b06a"
+        }
+      ],
+      "internalLinks": [],
+      "externalLinks": [],
+      "status": "migrated"
+    },
+    {
+      "sourceFile": "content/stdlib/fmt.smd",
+      "slug": "stdlib/fmt",
+      "kind": "article",
+      "layout": "doc.shtml",
+      "oldRoute": "/stdlib/fmt/",
+      "newRoute": "/stdlib/fmt/",
+      "targetFile": "src/content/docs/stdlib/fmt.md",
+      "title": "std.fmt 与格式化输出：解析、说明符与自定义 Formatter",
+      "description": "理清 Zig 0.17 格式化入口（std.mem.print、gpa.print、Io.Writer）、常用说明符速查、数字解析与零分配自定义 {f} Formatter。",
+      "legacyDate": "2026-12-24T18:54:00",
+      "updated": null,
+      "example": {
+        "type": "file",
+        "path": "examples/src/fmt.zig",
+        "cwdLabel": "仓库根目录",
+        "command": "zig test examples/src/fmt.zig"
+      },
+      "headingCount": 4,
+      "headings": [
+        {
+          "depth": 2,
+          "id": "entries",
+          "text": "1. 格式化入口：按目标选，别再用旧 API",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "specifiers",
+          "text": "2. 常用格式说明符速查",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "parse",
+          "text": "3. 数字解析：parseInt、parseUnsigned、parseFloat",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "custom",
+          "text": "4. 自定义格式化：pub fn format + {f}",
+          "occurrence": 0
+        }
+      ],
+      "explicitAnchors": [
+        {
+          "id": "entries",
+          "depth": 2,
+          "text": "1. 格式化入口：按目标选，别再用旧 API",
+          "occurrence": 0
+        },
+        {
+          "id": "specifiers",
+          "depth": 2,
+          "text": "2. 常用格式说明符速查",
+          "occurrence": 0
+        },
+        {
+          "id": "parse",
+          "depth": 2,
+          "text": "3. 数字解析：parseInt、parseUnsigned、parseFloat",
+          "occurrence": 0
+        },
+        {
+          "id": "custom",
+          "depth": 2,
+          "text": "4. 自定义格式化：pub fn format + {f}",
+          "occurrence": 0
+        }
+      ],
+      "codeBlockCount": 3,
+      "codeBlocks": [
+        {
+          "index": 0,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 14,
+          "sha256": "7ad6ed0139173c78"
+        },
+        {
+          "index": 1,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 11,
+          "sha256": "f04dc14268ebbef2"
+        },
+        {
+          "index": 2,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 14,
+          "sha256": "a8d55584072f4a7b"
+        }
+      ],
+      "internalLinks": [
+        "/reading/zine/#pathname"
+      ],
+      "externalLinks": [],
+      "status": "migrated"
+    },
+    {
+      "sourceFile": "content/stdlib/fs.smd",
+      "slug": "stdlib/fs",
+      "kind": "article",
+      "layout": "doc.shtml",
+      "oldRoute": "/stdlib/fs/",
+      "newRoute": "/stdlib/fs/",
+      "targetFile": "src/content/docs/stdlib/fs.md",
+      "title": "文件系统与路径：Io.Dir、遍历、文件操作与原子写入",
+      "description": "统一使用 std.Io.Dir.path 与 Io.Dir：目录创建、stat、迭代与递归 walk、重命名/复制/删除以及不留半截文件的原子写入。",
+      "legacyDate": "2026-12-24T18:52:00",
+      "updated": null,
+      "example": {
+        "type": "file",
+        "path": "examples/src/fs.zig",
+        "cwdLabel": "仓库根目录",
+        "command": "zig test examples/src/fs.zig"
+      },
+      "headingCount": 5,
+      "headings": [
+        {
+          "depth": 2,
+          "id": "paths",
+          "text": "1. 路径操作先统一用 std.Io.Dir.path",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "dir",
+          "text": "2. 目录创建、遍历、stat 与常用文件操作",
+          "occurrence": 0
+        },
+        {
+          "depth": 3,
+          "id": "ops",
+          "text": "重命名、复制与删除（注意 io 参数位置）",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "atomic",
+          "text": "3. 原子写入：别让半截文件污染数据",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "pitfalls",
+          "text": "4. 踩坑预警",
+          "occurrence": 0
+        }
+      ],
+      "explicitAnchors": [
+        {
+          "id": "paths",
+          "depth": 2,
+          "text": "1. 路径操作先统一用 std.Io.Dir.path",
+          "occurrence": 0
+        },
+        {
+          "id": "dir",
+          "depth": 2,
+          "text": "2. 目录创建、遍历、stat 与常用文件操作",
+          "occurrence": 0
+        },
+        {
+          "id": "ops",
+          "depth": 3,
+          "text": "重命名、复制与删除（注意 io 参数位置）",
+          "occurrence": 0
+        },
+        {
+          "id": "atomic",
+          "depth": 2,
+          "text": "3. 原子写入：别让半截文件污染数据",
+          "occurrence": 0
+        },
+        {
+          "id": "pitfalls",
+          "depth": 2,
+          "text": "4. 踩坑预警",
+          "occurrence": 0
+        }
+      ],
+      "codeBlockCount": 4,
+      "codeBlocks": [
+        {
+          "index": 0,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 23,
+          "sha256": "df72f78fa8c83a00"
+        },
+        {
+          "index": 1,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 34,
+          "sha256": "31ffa3aa867c1e6e"
+        },
+        {
+          "index": 2,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 18,
+          "sha256": "57bf2071998cc9cf"
+        },
+        {
+          "index": 3,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 25,
+          "sha256": "4902ca1fd2f86901"
+        }
+      ],
+      "internalLinks": [],
+      "externalLinks": [],
+      "status": "migrated"
+    },
+    {
+      "sourceFile": "content/stdlib/http-client.smd",
+      "slug": "stdlib/http-client",
+      "kind": "article",
+      "layout": "doc.shtml",
+      "oldRoute": "/stdlib/http-client/",
+      "newRoute": "/stdlib/http-client/",
+      "targetFile": "src/content/docs/stdlib/http-client.md",
+      "title": "std.http.Client：发请求、读响应与流式 POST",
+      "description": "掌握 Zig 标准库 HTTP 客户端：一次性 fetch、可控的 request/sendBodyComplete/receiveHead、自定义请求头、响应体上限与连接复用坑。",
+      "legacyDate": "2026-12-24T18:48:00",
+      "updated": null,
+      "example": {
+        "type": "file",
+        "path": "examples/src/http_client.zig",
+        "cwdLabel": "仓库根目录",
+        "command": "zig test examples/src/http_client.zig"
+      },
+      "headingCount": 5,
+      "headings": [
+        {
+          "depth": 2,
+          "id": "init",
+          "text": "1. 初始化：std.http.Client 是有状态的连接池",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "fetch",
+          "text": "2. 最简 GET：client.fetch",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "request",
+          "text": "3. 完全控制：request → sendBodyComplete → receiveHead",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "test",
+          "text": "4. 本地 Mock Server 端到端测试",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "pitfalls",
+          "text": "5. 踩坑与边界",
+          "occurrence": 0
+        }
+      ],
+      "explicitAnchors": [
+        {
+          "id": "init",
+          "depth": 2,
+          "text": "1. 初始化：std.http.Client 是有状态的连接池",
+          "occurrence": 0
+        },
+        {
+          "id": "fetch",
+          "depth": 2,
+          "text": "2. 最简 GET：client.fetch",
+          "occurrence": 0
+        },
+        {
+          "id": "request",
+          "depth": 2,
+          "text": "3. 完全控制：request → sendBodyComplete → receiveHead",
+          "occurrence": 0
+        },
+        {
+          "id": "test",
+          "depth": 2,
+          "text": "4. 本地 Mock Server 端到端测试",
+          "occurrence": 0
+        },
+        {
+          "id": "pitfalls",
+          "depth": 2,
+          "text": "5. 踩坑与边界",
+          "occurrence": 0
+        }
+      ],
+      "codeBlockCount": 4,
+      "codeBlocks": [
+        {
+          "index": 0,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 6,
+          "sha256": "4c67a68dff4d71fc"
+        },
+        {
+          "index": 1,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 11,
+          "sha256": "ff6809ffea1f5b34"
+        },
+        {
+          "index": 2,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 21,
+          "sha256": "fdfd0c6dee2413fb"
+        },
+        {
+          "index": 3,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 4,
+          "sha256": "fa9bd2c6a56039b9"
+        }
+      ],
+      "internalLinks": [
+        "/projects/mini-pi-sse/"
+      ],
+      "externalLinks": [],
+      "status": "migrated"
+    },
+    {
+      "sourceFile": "content/stdlib/index.smd",
+      "slug": "stdlib",
+      "kind": "section",
+      "layout": "section.shtml",
+      "oldRoute": "/stdlib/",
+      "newRoute": "/stdlib/",
+      "targetFile": "src/content/docs/stdlib/index.md",
+      "title": "标准库实战",
+      "description": "按学习顺序拆解 Zig 标准库：错误与日志、分配器、std.Io、容器、std.mem、std.fmt、std.json、文件系统、配置管理、std.process、std.Io.net、std.http.Client、测试、并发与经典数据结构。",
+      "legacyDate": "2026-12-24T19:30:00",
+      "updated": null,
+      "example": null,
+      "headingCount": 0,
+      "headings": [],
+      "explicitAnchors": [],
+      "codeBlockCount": 0,
+      "codeBlocks": [],
+      "internalLinks": [],
+      "externalLinks": [],
+      "status": "migrated"
+    },
+    {
+      "sourceFile": "content/stdlib/io.smd",
+      "slug": "stdlib/io",
+      "kind": "article",
+      "layout": "doc.shtml",
+      "oldRoute": "/stdlib/io/",
+      "newRoute": "/stdlib/io/",
+      "targetFile": "src/content/docs/stdlib/io.md",
+      "title": "std.Io：stdout 缓冲、内存流与文件读写",
+      "description": "搞懂 Zig 新 I/O 抽象：stdout 缓冲、内存 Writer（fixed/Allocating）以及文件整读与流式按行读取。",
+      "legacyDate": "2026-12-24T18:57:00",
+      "updated": null,
+      "example": {
+        "type": "file",
+        "path": "examples/src/io.zig",
+        "cwdLabel": "仓库根目录",
+        "command": "zig test examples/src/io.zig"
+      },
+      "headingCount": 5,
+      "headings": [
+        {
+          "depth": 2,
+          "id": "why-io",
+          "text": "1. 核心原理：为什么到处都要传 io？",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "stdout",
+          "text": "2. stdout：直写 vs 带缓冲 Writer",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "memory-writer",
+          "text": "3. 内存流：定长 fixed 与动态 Allocating",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "files",
+          "text": "4. 文件读写：整读 vs 流式按行",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "pitfalls",
+          "text": "5. 踩坑预警",
+          "occurrence": 0
+        }
+      ],
+      "explicitAnchors": [
+        {
+          "id": "why-io",
+          "depth": 2,
+          "text": "1. 核心原理：为什么到处都要传 io？",
+          "occurrence": 0
+        },
+        {
+          "id": "stdout",
+          "depth": 2,
+          "text": "2. stdout：直写 vs 带缓冲 Writer",
+          "occurrence": 0
+        },
+        {
+          "id": "memory-writer",
+          "depth": 2,
+          "text": "3. 内存流：定长 fixed 与动态 Allocating",
+          "occurrence": 0
+        },
+        {
+          "id": "files",
+          "depth": 2,
+          "text": "4. 文件读写：整读 vs 流式按行",
+          "occurrence": 0
+        },
+        {
+          "id": "pitfalls",
+          "depth": 2,
+          "text": "5. 踩坑预警",
+          "occurrence": 0
+        }
+      ],
+      "codeBlockCount": 3,
+      "codeBlocks": [
+        {
+          "index": 0,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 15,
+          "sha256": "b0b11ca590fa0aaf"
+        },
+        {
+          "index": 1,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 11,
+          "sha256": "928e80d28cbf0464"
+        },
+        {
+          "index": 2,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 27,
+          "sha256": "78eaa488d911f65c"
+        }
+      ],
+      "internalLinks": [
+        "/stdlib/fs/"
+      ],
+      "externalLinks": [],
+      "status": "migrated"
+    },
+    {
+      "sourceFile": "content/stdlib/json.smd",
+      "slug": "stdlib/json",
+      "kind": "article",
+      "layout": "doc.shtml",
+      "oldRoute": "/stdlib/json/",
+      "newRoute": "/stdlib/json/",
+      "targetFile": "src/content/docs/stdlib/json.md",
+      "title": "std.json：结构体映射、动态 Value 与流式序列化",
+      "description": "掌握 std.json.parseFromSlice、动态 std.json.Value、Stringify 选项与流式写入、自定义 jsonStringify 以及内存与安全边界。",
+      "legacyDate": "2026-12-24T18:53:00",
+      "updated": null,
+      "example": {
+        "type": "file",
+        "path": "examples/src/json.zig",
+        "cwdLabel": "仓库根目录",
+        "command": "zig test examples/src/json.zig"
+      },
+      "headingCount": 5,
+      "headings": [
+        {
+          "depth": 2,
+          "id": "parse",
+          "text": "1. 强类型解析：parseFromSlice",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "value",
+          "text": "2. 动态 JSON：std.json.Value",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "stringify",
+          "text": "3. 序列化：Stringify.value、valueAlloc 与流式写入",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "custom",
+          "text": "4. 自定义序列化：jsonStringify",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "pitfalls",
+          "text": "5. 踩坑与安全边界",
+          "occurrence": 0
+        }
+      ],
+      "explicitAnchors": [
+        {
+          "id": "parse",
+          "depth": 2,
+          "text": "1. 强类型解析：parseFromSlice",
+          "occurrence": 0
+        },
+        {
+          "id": "value",
+          "depth": 2,
+          "text": "2. 动态 JSON：std.json.Value",
+          "occurrence": 0
+        },
+        {
+          "id": "stringify",
+          "depth": 2,
+          "text": "3. 序列化：Stringify.value、valueAlloc 与流式写入",
+          "occurrence": 0
+        },
+        {
+          "id": "custom",
+          "depth": 2,
+          "text": "4. 自定义序列化：jsonStringify",
+          "occurrence": 0
+        },
+        {
+          "id": "pitfalls",
+          "depth": 2,
+          "text": "5. 踩坑与安全边界",
+          "occurrence": 0
+        }
+      ],
+      "codeBlockCount": 4,
+      "codeBlocks": [
+        {
+          "index": 0,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 23,
+          "sha256": "de55084634ddd223"
+        },
+        {
+          "index": 1,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 19,
+          "sha256": "c357d92e8e6b738a"
+        },
+        {
+          "index": 2,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 31,
+          "sha256": "0afbddf376d0d08a"
+        },
+        {
+          "index": 3,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 18,
+          "sha256": "ba82e571d3191dd7"
+        }
+      ],
+      "internalLinks": [],
+      "externalLinks": [],
+      "status": "migrated"
+    },
+    {
+      "sourceFile": "content/stdlib/mem.smd",
+      "slug": "stdlib/mem",
+      "kind": "article",
+      "layout": "doc.shtml",
+      "oldRoute": "/stdlib/mem/",
+      "newRoute": "/stdlib/mem/",
+      "targetFile": "src/content/docs/stdlib/mem.md",
+      "title": "std.mem 与 std.ascii：切片、字符串与字节操作",
+      "description": "掌握 Zig 的零分配切片语义：比较、查找、切分 vs 分词、拼接替换、大小写不敏感 ASCII 工具，以及字节序读写。",
+      "legacyDate": "2026-12-24T18:55:00",
+      "updated": null,
+      "example": {
+        "type": "file",
+        "path": "examples/src/mem.zig",
+        "cwdLabel": "仓库根目录",
+        "command": "zig test examples/src/mem.zig"
+      },
+      "headingCount": 6,
+      "headings": [
+        {
+          "depth": 2,
+          "id": "model",
+          "text": "1. 心智模型：字符串就是 []const u8",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "search",
+          "text": "2. 比较、查找与裁剪",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "split",
+          "text": "3. 切分 split vs 分词 tokenize",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "alloc",
+          "text": "4. 拼接、替换与 C 字符串",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "ascii",
+          "text": "5. std.ascii：只针对 0–127 字节的文本工具",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "bytes",
+          "text": "6. 字节序读写与 Allocator 接口",
+          "occurrence": 0
+        }
+      ],
+      "explicitAnchors": [
+        {
+          "id": "model",
+          "depth": 2,
+          "text": "1. 心智模型：字符串就是 []const u8",
+          "occurrence": 0
+        },
+        {
+          "id": "search",
+          "depth": 2,
+          "text": "2. 比较、查找与裁剪",
+          "occurrence": 0
+        },
+        {
+          "id": "split",
+          "depth": 2,
+          "text": "3. 切分 split vs 分词 tokenize",
+          "occurrence": 0
+        },
+        {
+          "id": "alloc",
+          "depth": 2,
+          "text": "4. 拼接、替换与 C 字符串",
+          "occurrence": 0
+        },
+        {
+          "id": "ascii",
+          "depth": 2,
+          "text": "5. std.ascii：只针对 0–127 字节的文本工具",
+          "occurrence": 0
+        },
+        {
+          "id": "bytes",
+          "depth": 2,
+          "text": "6. 字节序读写与 Allocator 接口",
+          "occurrence": 0
+        }
+      ],
+      "codeBlockCount": 5,
+      "codeBlocks": [
+        {
+          "index": 0,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 19,
+          "sha256": "2c96d094c99e73cc"
+        },
+        {
+          "index": 1,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 15,
+          "sha256": "0bf38aca0dd5566a"
+        },
+        {
+          "index": 2,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 18,
+          "sha256": "aabb0c9df994f430"
+        },
+        {
+          "index": 3,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 5,
+          "sha256": "1a7fe2fe54e1c124"
+        },
+        {
+          "index": 4,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 6,
+          "sha256": "356020be1d40cb74"
+        }
+      ],
+      "internalLinks": [
+        "/advanced/binary-layout/#endian",
+        "/syntax/#anyopaque"
+      ],
+      "externalLinks": [],
+      "status": "migrated"
+    },
+    {
+      "sourceFile": "content/stdlib/net.smd",
+      "slug": "stdlib/net",
+      "kind": "article",
+      "layout": "doc.shtml",
+      "oldRoute": "/stdlib/net/",
+      "newRoute": "/stdlib/net/",
+      "targetFile": "src/content/docs/stdlib/net.md",
+      "title": "std.Io.net：TCP 流、UDP 数据报与地址解析",
+      "description": "掌握 Zig 新版网络接口：IpAddress 解析、TCP 服务端监听与客户端连接、UDP 无连接收发、消息边界差异与常见坑。",
+      "legacyDate": "2026-12-24T18:49:00",
+      "updated": null,
+      "example": {
+        "type": "file",
+        "path": "examples/src/net.zig",
+        "cwdLabel": "仓库根目录",
+        "command": "zig test examples/src/net.zig"
+      },
+      "headingCount": 5,
+      "headings": [
+        {
+          "depth": 2,
+          "id": "model",
+          "text": "1. 心智模型：先解析地址，再按模式打开 Socket",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "tcp",
+          "text": "2. TCP 最小闭环：监听、连接与流式读写",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "udp",
+          "text": "3. UDP 最小闭环：无连接数据报",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "compare",
+          "text": "4. TCP vs UDP 怎么选",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "pitfalls",
+          "text": "5. 踩坑预警",
+          "occurrence": 0
+        }
+      ],
+      "explicitAnchors": [
+        {
+          "id": "model",
+          "depth": 2,
+          "text": "1. 心智模型：先解析地址，再按模式打开 Socket",
+          "occurrence": 0
+        },
+        {
+          "id": "tcp",
+          "depth": 2,
+          "text": "2. TCP 最小闭环：监听、连接与流式读写",
+          "occurrence": 0
+        },
+        {
+          "id": "udp",
+          "depth": 2,
+          "text": "3. UDP 最小闭环：无连接数据报",
+          "occurrence": 0
+        },
+        {
+          "id": "compare",
+          "depth": 2,
+          "text": "4. TCP vs UDP 怎么选",
+          "occurrence": 0
+        },
+        {
+          "id": "pitfalls",
+          "depth": 2,
+          "text": "5. 踩坑预警",
+          "occurrence": 0
+        }
+      ],
+      "codeBlockCount": 2,
+      "codeBlocks": [
+        {
+          "index": 0,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 67,
+          "sha256": "a9246e2c1c391e03"
+        },
+        {
+          "index": 1,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 23,
+          "sha256": "4e3d336136824124"
+        }
+      ],
+      "internalLinks": [
+        "/advanced/binary-layout/",
+        "/projects/tcp-echo/",
+        "/projects/http-server-prod/"
+      ],
+      "externalLinks": [],
+      "status": "migrated"
+    },
+    {
+      "sourceFile": "content/stdlib/process.smd",
+      "slug": "stdlib/process",
+      "kind": "article",
+      "layout": "doc.shtml",
+      "oldRoute": "/stdlib/process/",
+      "newRoute": "/stdlib/process/",
+      "targetFile": "src/content/docs/stdlib/process.md",
+      "title": "std.process：参数、环境变量与子进程管理",
+      "description": "掌握 init.minimal.args 与 Environ.Map、std.process.run 捕获输出与超时限制、std.process.spawn 管道通信以及退出码与无 shell 安全边界。",
+      "legacyDate": "2026-12-24T18:50:00",
+      "updated": null,
+      "example": {
+        "type": "file",
+        "path": "examples/src/process.zig",
+        "cwdLabel": "仓库根目录",
+        "command": "zig test examples/src/process.zig"
+      },
+      "headingCount": 5,
+      "headings": [
+        {
+          "depth": 2,
+          "id": "args-env",
+          "text": "1. 读取当前进程的参数与环境变量",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "run",
+          "text": "2. std.process.run：执行命令并捕获输出",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "options",
+          "text": "3. 没有 Shell：安全边界与 cwd / 环境白名单 / 超时",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "spawn",
+          "text": "4. std.process.spawn：流式管道与实时交互",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "pitfalls",
+          "text": "5. 踩坑预警",
+          "occurrence": 0
+        }
+      ],
+      "explicitAnchors": [
+        {
+          "id": "args-env",
+          "depth": 2,
+          "text": "1. 读取当前进程的参数与环境变量",
+          "occurrence": 0
+        },
+        {
+          "id": "run",
+          "depth": 2,
+          "text": "2. std.process.run：执行命令并捕获输出",
+          "occurrence": 0
+        },
+        {
+          "id": "options",
+          "depth": 2,
+          "text": "3. 没有 Shell：安全边界与 cwd / 环境白名单 / 超时",
+          "occurrence": 0
+        },
+        {
+          "id": "spawn",
+          "depth": 2,
+          "text": "4. std.process.spawn：流式管道与实时交互",
+          "occurrence": 0
+        },
+        {
+          "id": "pitfalls",
+          "depth": 2,
+          "text": "5. 踩坑预警",
+          "occurrence": 0
+        }
+      ],
+      "codeBlockCount": 4,
+      "codeBlocks": [
+        {
+          "index": 0,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 8,
+          "sha256": "91f0333882792541"
+        },
+        {
+          "index": 1,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 16,
+          "sha256": "c2d3de71d8512ba0"
+        },
+        {
+          "index": 2,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 29,
+          "sha256": "745ade9170fb5dd8"
+        },
+        {
+          "index": 3,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 25,
+          "sha256": "41ffb0f72f48eb8a"
+        }
+      ],
+      "internalLinks": [
+        "/stdlib/config/"
+      ],
+      "externalLinks": [],
+      "status": "migrated"
+    },
+    {
+      "sourceFile": "content/stdlib/testing.smd",
+      "slug": "stdlib/testing",
+      "kind": "article",
+      "layout": "doc.shtml",
+      "oldRoute": "/stdlib/testing/",
+      "newRoute": "/stdlib/testing/",
+      "targetFile": "src/content/docs/stdlib/testing.md",
+      "title": "测试进阶：表驱动、临时目录、内存流与分配失败",
+      "description": "把 zig test 用到位：断言组合、表驱动测试、tmpDir、自定义内存流，以及用 FailingAllocator 验证 OOM 路径。",
+      "legacyDate": "2026-12-24T18:47:00",
+      "updated": null,
+      "example": {
+        "type": "file",
+        "path": "examples/src/testing.zig",
+        "cwdLabel": "仓库根目录",
+        "command": "zig test examples/src/testing.zig"
+      },
+      "headingCount": 7,
+      "headings": [
+        {
+          "depth": 2,
+          "id": "assertions",
+          "text": "1. 断言工具箱",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "table-driven",
+          "text": "2. 表驱动测试：一组输入一次跑完",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "memory-io",
+          "text": "3. 内存流测 I/O：不碰磁盘",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "tmpdir",
+          "text": "4. 文件系统测试：std.testing.tmpDir",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "alloc-fail",
+          "text": "5. 分配失败与泄漏检测",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "deterministic",
+          "text": "6. 时间、随机等不确定因素：抽成纯函数",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "pitfalls",
+          "text": "7. 常用命令与踩坑预警",
+          "occurrence": 0
+        }
+      ],
+      "explicitAnchors": [
+        {
+          "id": "assertions",
+          "depth": 2,
+          "text": "1. 断言工具箱",
+          "occurrence": 0
+        },
+        {
+          "id": "table-driven",
+          "depth": 2,
+          "text": "2. 表驱动测试：一组输入一次跑完",
+          "occurrence": 0
+        },
+        {
+          "id": "memory-io",
+          "depth": 2,
+          "text": "3. 内存流测 I/O：不碰磁盘",
+          "occurrence": 0
+        },
+        {
+          "id": "tmpdir",
+          "depth": 2,
+          "text": "4. 文件系统测试：std.testing.tmpDir",
+          "occurrence": 0
+        },
+        {
+          "id": "alloc-fail",
+          "depth": 2,
+          "text": "5. 分配失败与泄漏检测",
+          "occurrence": 0
+        },
+        {
+          "id": "deterministic",
+          "depth": 2,
+          "text": "6. 时间、随机等不确定因素：抽成纯函数",
+          "occurrence": 0
+        },
+        {
+          "id": "pitfalls",
+          "depth": 2,
+          "text": "7. 常用命令与踩坑预警",
+          "occurrence": 0
+        }
+      ],
+      "codeBlockCount": 8,
+      "codeBlocks": [
+        {
+          "index": 0,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 10,
+          "sha256": "1e4165e005c72084"
+        },
+        {
+          "index": 1,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 33,
+          "sha256": "a3ab0512fa213bf9"
+        },
+        {
+          "index": 2,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 14,
+          "sha256": "57eb20ba04498da4"
+        },
+        {
+          "index": 3,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 18,
+          "sha256": "77753ac10aa21db1"
+        },
+        {
+          "index": 4,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 17,
+          "sha256": "7e1e06751353d025"
+        },
+        {
+          "index": 5,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 9,
+          "sha256": "f639b03083446ec8"
+        },
+        {
+          "index": 6,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 11,
+          "sha256": "08b1a9cb3cc4ad15"
+        },
+        {
+          "index": 7,
+          "lang": "sh",
+          "info": "sh",
+          "lines": 8,
+          "sha256": "3214e4151b19c771"
+        }
+      ],
+      "internalLinks": [],
+      "externalLinks": [],
+      "status": "migrated"
+    },
+    {
+      "sourceFile": "content/syntax.smd",
+      "slug": "syntax",
+      "kind": "article",
+      "layout": "doc.shtml",
+      "oldRoute": "/syntax/",
+      "newRoute": "/syntax/",
+      "targetFile": "src/content/docs/syntax.md",
+      "title": "Zig 语法速查",
+      "description": "高频语法与新版关键差异速查：控制流、错误、指针与 *anyopaque、packed/extern 内存布局、分配器、std.Io 与常用内建函数。",
+      "legacyDate": "2026-12-24T19:40:00",
+      "updated": null,
+      "example": {
+        "type": "file",
+        "path": "examples/src/syntax.zig",
+        "cwdLabel": "仓库根目录",
+        "command": "zig test examples/src/syntax.zig"
+      },
+      "headingCount": 20,
+      "headings": [
+        {
+          "depth": 2,
+          "id": "s1",
+          "text": "1. CLI 与最小 build.zig",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "s2",
+          "text": "2. 入口 main(init) 与标准输出",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "s3",
+          "text": "3. 变量、特殊类型与运算",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "s4",
+          "text": "4. 控制流、switch 与 defer",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "s5",
+          "text": "5. 函数与 C ABI",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "s6",
+          "text": "6. 错误与 Optional",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "s7",
+          "text": "7. 复合类型：数组、切片、struct、enum 与 union",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "layout",
+          "text": "8. 内存布局：packed struct、extern struct 与 opaque",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "pointers",
+          "text": "9. 指针、修饰符与 *anyopaque 类型擦除",
+          "occurrence": 0
+        },
+        {
+          "depth": 3,
+          "id": "anyopaque",
+          "text": "*anyopaque 与接口（vtable）模式",
+          "occurrence": 0
+        },
+        {
+          "depth": 3,
+          "id": "field-parent-ptr",
+          "text": "@fieldParentPtr：从成员指针反推宿主结构体",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "s8",
+          "text": "10. 分配器与容器",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "s9",
+          "text": "11. 字符串与格式化",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "s10",
+          "text": "12. 文件与 stdin（std.Io）",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "s11",
+          "text": "13. JSON 与测试",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "s12",
+          "text": "14. comptime、泛型与反射",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "builtins",
+          "text": "15. 常用内建函数速查",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "s13",
+          "text": "16. C 互操作",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "s14",
+          "text": "17. 并发、原子、随机与时间",
+          "occurrence": 0
+        },
+        {
+          "depth": 2,
+          "id": "s15",
+          "text": "18. 高频易错点",
+          "occurrence": 0
+        }
+      ],
+      "explicitAnchors": [
+        {
+          "id": "s1",
+          "depth": 2,
+          "text": "1. CLI 与最小 build.zig",
+          "occurrence": 0
+        },
+        {
+          "id": "s2",
+          "depth": 2,
+          "text": "2. 入口 main(init) 与标准输出",
+          "occurrence": 0
+        },
+        {
+          "id": "s3",
+          "depth": 2,
+          "text": "3. 变量、特殊类型与运算",
+          "occurrence": 0
+        },
+        {
+          "id": "s4",
+          "depth": 2,
+          "text": "4. 控制流、switch 与 defer",
+          "occurrence": 0
+        },
+        {
+          "id": "s5",
+          "depth": 2,
+          "text": "5. 函数与 C ABI",
+          "occurrence": 0
+        },
+        {
+          "id": "s6",
+          "depth": 2,
+          "text": "6. 错误与 Optional",
+          "occurrence": 0
+        },
+        {
+          "id": "s7",
+          "depth": 2,
+          "text": "7. 复合类型：数组、切片、struct、enum 与 union",
+          "occurrence": 0
+        },
+        {
+          "id": "layout",
+          "depth": 2,
+          "text": "8. 内存布局：packed struct、extern struct 与 opaque",
+          "occurrence": 0
+        },
+        {
+          "id": "pointers",
+          "depth": 2,
+          "text": "9. 指针、修饰符与 *anyopaque 类型擦除",
+          "occurrence": 0
+        },
+        {
+          "id": "anyopaque",
+          "depth": 3,
+          "text": "*anyopaque 与接口（vtable）模式",
+          "occurrence": 0
+        },
+        {
+          "id": "field-parent-ptr",
+          "depth": 3,
+          "text": "@fieldParentPtr：从成员指针反推宿主结构体",
+          "occurrence": 0
+        },
+        {
+          "id": "s8",
+          "depth": 2,
+          "text": "10. 分配器与容器",
+          "occurrence": 0
+        },
+        {
+          "id": "s9",
+          "depth": 2,
+          "text": "11. 字符串与格式化",
+          "occurrence": 0
+        },
+        {
+          "id": "s10",
+          "depth": 2,
+          "text": "12. 文件与 stdin（std.Io）",
+          "occurrence": 0
+        },
+        {
+          "id": "s11",
+          "depth": 2,
+          "text": "13. JSON 与测试",
+          "occurrence": 0
+        },
+        {
+          "id": "s12",
+          "depth": 2,
+          "text": "14. comptime、泛型与反射",
+          "occurrence": 0
+        },
+        {
+          "id": "builtins",
+          "depth": 2,
+          "text": "15. 常用内建函数速查",
+          "occurrence": 0
+        },
+        {
+          "id": "s13",
+          "depth": 2,
+          "text": "16. C 互操作",
+          "occurrence": 0
+        },
+        {
+          "id": "s14",
+          "depth": 2,
+          "text": "17. 并发、原子、随机与时间",
+          "occurrence": 0
+        },
+        {
+          "id": "s15",
+          "depth": 2,
+          "text": "18. 高频易错点",
+          "occurrence": 0
+        }
+      ],
+      "codeBlockCount": 33,
+      "codeBlocks": [
+        {
+          "index": 0,
+          "lang": "sh",
+          "info": "sh",
+          "lines": 6,
+          "sha256": "66d1de5472c4a74e"
+        },
+        {
+          "index": 1,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 25,
+          "sha256": "e8cdabb3aa590ddb"
+        },
+        {
+          "index": 2,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 26,
+          "sha256": "79bb91bb95689afb"
+        },
+        {
+          "index": 3,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 21,
+          "sha256": "b8b26fa5d998b795"
+        },
+        {
+          "index": 4,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 13,
+          "sha256": "c7980838225c45cf"
+        },
+        {
+          "index": 5,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 8,
+          "sha256": "cd39d13c53ae3dd4"
+        },
+        {
+          "index": 6,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 5,
+          "sha256": "5da49fee32b58ec4"
+        },
+        {
+          "index": 7,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 50,
+          "sha256": "fc36b238cd87bb01"
+        },
+        {
+          "index": 8,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 15,
+          "sha256": "045de7a5aeeaf708"
+        },
+        {
+          "index": 9,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 17,
+          "sha256": "de5bef1f1bf3dd99"
+        },
+        {
+          "index": 10,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 23,
+          "sha256": "421275473d8a274c"
+        },
+        {
+          "index": 11,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 7,
+          "sha256": "24407a12f8d314c5"
+        },
+        {
+          "index": 12,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 49,
+          "sha256": "d341259da3161f13"
+        },
+        {
+          "index": 13,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 4,
+          "sha256": "b7ade7abc554555d"
+        },
+        {
+          "index": 14,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 3,
+          "sha256": "eac62c9b5e5d9ea8"
+        },
+        {
+          "index": 15,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 5,
+          "sha256": "2cdf44776d53afa5"
+        },
+        {
+          "index": 16,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 24,
+          "sha256": "9f75e47b9a6a8d52"
+        },
+        {
+          "index": 17,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 4,
+          "sha256": "1d27549c0d4474fa"
+        },
+        {
+          "index": 18,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 21,
+          "sha256": "4bda27f272dbeb22"
+        },
+        {
+          "index": 19,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 7,
+          "sha256": "395afb8bdf38212d"
+        },
+        {
+          "index": 20,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 37,
+          "sha256": "8a3aa71a6905e9ea"
+        },
+        {
+          "index": 21,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 23,
+          "sha256": "b917a00da92614db"
+        },
+        {
+          "index": 22,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 5,
+          "sha256": "bb62d5be21a649b5"
+        },
+        {
+          "index": 23,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 2,
+          "sha256": "95185e079bccee15"
+        },
+        {
+          "index": 24,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 32,
+          "sha256": "d4396e4e3dd52068"
+        },
+        {
+          "index": 25,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 10,
+          "sha256": "559edf00aa50f15d"
+        },
+        {
+          "index": 26,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 16,
+          "sha256": "8490c11d41f0902d"
+        },
+        {
+          "index": 27,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 26,
+          "sha256": "ceadc54733ab03af"
+        },
+        {
+          "index": 28,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 11,
+          "sha256": "b76543ec856d1c4c"
+        },
+        {
+          "index": 29,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 5,
+          "sha256": "fc2d6b1dee60af3f"
+        },
+        {
+          "index": 30,
+          "lang": "sh",
+          "info": "sh",
+          "lines": 2,
+          "sha256": "cdf2ada2e1d56f99"
+        },
+        {
+          "index": 31,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 10,
+          "sha256": "18877ff89c383fa4"
+        },
+        {
+          "index": 32,
+          "lang": "zig",
+          "info": "zig",
+          "lines": 24,
+          "sha256": "71d04c40a509f024"
+        }
+      ],
+      "internalLinks": [
+        "/advanced/binary-layout/",
+        "/stdlib/io/#files",
+        "/advanced/build-zig/#c-interop",
+        "/advanced/std-io-concurrency/"
+      ],
+      "externalLinks": [],
+      "status": "migrated"
+    }
+  ]
+}

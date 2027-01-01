@@ -1,0 +1,12 @@
+{
+  "title": "ZNotes",
+  "site": "https://chango0520.github.io",
+  "base": "/znotes/preview/",
+  "prodBase": "/znotes/",
+  "repo": "https://github.com/chango0520/znotes",
+  "examplesRef": "main",
+  "zigVersion": "0.17.1",
+  "isPreview": true,
+  "phaseLabel": "Phase 2 · 全量预览",
+  "brandBadge": "预览"
+}

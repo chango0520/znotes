@@ -1,16 +1,25 @@
 name: Starlight preview
 on:
   push:
-    branches: [starlight-phase1]
+    branches: [starlight-phase1, "migration/**"]
+  pull_request:
+    paths:
+      - "preview/**"
+      - "content/**"
+      - "examples/**"
+      - "assets/**"
+      - "zine.ziggy"
+      - ".github/workflows/preview.yml"
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: starlight-phase1
+  group: preview-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: preview
@@ -23,10 +32,13 @@ jobs:
           node-version: 24
       - name: Install locked dependencies
         run: npm ci --no-audit --no-fund
-      - name: Generate Starlight and check code fences
+      - name: Check migration parity and site config
+        run: |
+          npm run check:migration
+      - name: Generate Starlight, export Markdown, and check outputs
         run: |
           npm run build 2>&1 | tee "$RUNNER_TEMP/build.log" || {
-            tail -30 "$RUNNER_TEMP/build.log" | sed 's/^/::error::/'
+            tail -40 "$RUNNER_TEMP/build.log" | sed 's/^/::error::/'
             exit 1
           }
         shell: bash
@@ -42,7 +54,7 @@ jobs:
           python3 -m http.server 4173 --bind 127.0.0.1 --directory "$RUNNER_TEMP/www" &
           trap 'kill $!' EXIT
           npm run check:browser 2>&1 | tee "$RUNNER_TEMP/browser.log" || {
-            tail -25 "$RUNNER_TEMP/browser.log" | sed 's/^/::error::/'
+            tail -40 "$RUNNER_TEMP/browser.log" | sed 's/^/::error::/'
             exit 1
           }
       - uses: actions/upload-artifact@v4
@@ -50,4 +62,10 @@ jobs:
         with:
           name: preview-screenshots
           path: preview/shots
+          retention-days: 10
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: migration-reports
+          path: preview/migration
           retention-days: 10

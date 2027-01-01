@@ -5,8 +5,6 @@ description: "借鉴 pi 的极简哲学，用 Zig 构建零外部依赖的 Codin
 
 > 本系列分四篇构建一个极简 Coding Agent Harness —— **Mini-Pi**（1 套 OpenAI-compatible SSE 协议 + 4 个核心工具 + JSONL 会话 + 轻量交互 CLI）。完整可编译实现见仓库 `examples/src/mini_pi.zig`。
 
-<div id="series" class="legacy-anchor"></div>
-
 ## 1. 系列路线与为什么选 `pi` 风格？
 
 市面上的 Agent 框架动辄几十层抽象，反而把本质掩盖了。`pi` 证明了一件事：**一个好用的 Coding Agent 核心其实小得惊人**——就是「消息列表 + LLM 流式调用 + 4 个文件/命令工具 + append-only 会话日志」。
@@ -14,11 +12,9 @@ description: "借鉴 pi 的极简哲学，用 Zig 构建零外部依赖的 Codin
 这正好和 ZNotes 一直贯彻的解耦原则严丝合缝，我们拆成四篇：
 
 1. **本篇（core）**：数据模型、类型擦除 `Tool` / `Provider` 接口、有界 `runAgentLoop`、用内存 Mock 零 API Key 跑通多轮 tool call；
-2. **[第二篇（sse + tools）](/znotes/projects/mini-pi-sse/)**：接上 `std.http.Client` 与 SSE 流式分片解析，以及 `read` / `write` / `edit` 路径沙箱工具和必须经确认才执行的 `bash`；
-3. **[第三篇（session）](/znotes/projects/mini-pi-session/)**：JSONL 会话持久化与尾行容错，并起一个本地 Mock SSE `std.http.Server` 跑通完整端到端闭环；
-4. **[第四篇（cli 外壳）](/znotes/projects/mini-pi-cli/)**：交互式 `main(init)`、TTY/`NO_COLOR` 自适应 ANSI 渲染器、`[y/N]` `bash` 确认器与双 Arena REPL。
-
-<div id="flow" class="legacy-anchor"></div>
+2. **[第二篇（sse + tools）](/projects/mini-pi-sse/)**：接上 `std.http.Client` 与 SSE 流式分片解析，以及 `read` / `write` / `edit` 路径沙箱工具和必须经确认才执行的 `bash`；
+3. **[第三篇（session）](/projects/mini-pi-session/)**：JSONL 会话持久化与尾行容错，并起一个本地 Mock SSE `std.http.Server` 跑通完整端到端闭环；
+4. **[第四篇（cli 外壳）](/projects/mini-pi-cli/)**：交互式 `main(init)`、TTY/`NO_COLOR` 自适应 ANSI 渲染器、`[y/N]` `bash` 确认器与双 Arena REPL。
 
 ## 2. 发送一条 prompt 后，发生了什么？
 
@@ -82,8 +78,6 @@ description: "借鉴 pi 的极简哲学，用 Zig 构建零外部依赖的 Codin
 
 三篇正好对应流程的三段：**本篇（core）**写循环骨架与接口——消息模型、Provider/Tool 抽象、`runAgentLoop`、meter；**第二篇（sse + tools）**接真实网络与工具执行——SSE 解析、请求体、沙箱与 bash 确认；**第三篇（session）**管落盘恢复——JSONL 持久化与端到端联调。读的时候对着上面这张图，就知道每段代码在流程的哪个位置。
 
-<div id="arch" class="legacy-anchor"></div>
-
 ## 3. 核心模块边界（core 层）
 
 逻辑上分三层（完整实现合并在 `examples/src/mini_pi.zig` 一个文件里，每层有注释标明边界）：
@@ -95,8 +89,6 @@ session  # JSONL append-only 会话持久化 + 本地 Mock SSE 端到端测试
 ```
 
 core 层只依赖 `std` 里的基础容器和格式化——**不管将来换成 OpenAI、Ollama、本地 mock 还是测试桩，核心循环一行都不用改**。
-
-<div id="types" class="legacy-anchor"></div>
 
 ## 4. 消息模型与类型擦除接口
 
@@ -177,8 +169,6 @@ pub const Event = union(enum) {
 ```
 
 用 tagged union `Event` 把执行过程往外广播，CLI 可以拿来打终端进度、测试可以拿来录事件序列，循环本身不碰 `stdout`。
-
-<div id="loop" class="legacy-anchor"></div>
 
 ## 5. 有界 Agent Loop
 
@@ -274,8 +264,6 @@ pub fn runAgentLoop(
 }
 ```
 
-<div id="tests" class="legacy-anchor"></div>
-
 ## 6. 零 API Key 单测：MockProvider 验证多轮工具调用
 
 测试里最容易踩的坑是：**别在 `MockProvider.complete` 里返回指向局部栈数组的 `&calls` 切片**，要像下面这样用 `a.dupe(ToolCall, &.{...})` 分配在传入的 `arena` 里：
@@ -334,8 +322,6 @@ test "runAgentLoop executes multi-turn tool call with mock provider" {
     try std.testing.expectEqual(@as(usize, 4), msgs.items.len);
 }
 ```
-
-<div id="meter" class="legacy-anchor"></div>
 
 ## 7. Meter 与极简 prompt：把「省 token」变成可测量的实验
 
