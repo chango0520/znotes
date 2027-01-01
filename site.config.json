@@ -1,0 +1,11 @@
+{
+  "title": "ZNotes",
+  "site": "https://chango0520.github.io",
+  "base": "/znotes/",
+  "repo": "https://github.com/chango0520/znotes",
+  "examplesRef": "main",
+  "zigVersion": "0.17.1",
+  "isPreview": false,
+  "phaseLabel": "Zig 中文开发手册",
+  "brandBadge": ""
+}

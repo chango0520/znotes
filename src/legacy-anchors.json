@@ -1,0 +1,1194 @@
+{
+  "advanced/binary-layout": [
+    {
+      "id": "layout",
+      "depth": 2,
+      "text": "1. extern struct：对齐、填充与字段重排",
+      "occurrence": 0
+    },
+    {
+      "id": "packed",
+      "depth": 2,
+      "text": "2. packed struct：类型安全的位域",
+      "occurrence": 0
+    },
+    {
+      "id": "endian",
+      "depth": 2,
+      "text": "3. 字节序与对齐：别直接 @ptrCast 网络字节",
+      "occurrence": 0
+    },
+    {
+      "id": "frame",
+      "depth": 2,
+      "text": "4. 实战：零拷贝二进制帧协议",
+      "occurrence": 0
+    },
+    {
+      "id": "tests",
+      "depth": 2,
+      "text": "5. 单测验证零拷贝与粘包",
+      "occurrence": 0
+    },
+    {
+      "id": "pitfalls",
+      "depth": 2,
+      "text": "6. 高频踩坑预警",
+      "occurrence": 0
+    }
+  ],
+  "advanced/build-zig": [
+    {
+      "id": "mental-model",
+      "depth": 2,
+      "text": "1. 核心心智模型：它不是 Makefile，是一张 DAG",
+      "occurrence": 0
+    },
+    {
+      "id": "layout",
+      "depth": 2,
+      "text": "2. 推荐项目骨架",
+      "occurrence": 0
+    },
+    {
+      "id": "template",
+      "depth": 2,
+      "text": "3. 一份可直接抄的 build.zig 模板",
+      "occurrence": 0
+    },
+    {
+      "id": "deps",
+      "depth": 2,
+      "text": "4. 引入外部 Zig 包（build.zig.zon）",
+      "occurrence": 0
+    },
+    {
+      "id": "deps-fetch",
+      "depth": 3,
+      "text": "命令行拉取（自动计算哈希）",
+      "occurrence": 0
+    },
+    {
+      "id": "deps-zon",
+      "depth": 3,
+      "text": "读懂 build.zig.zon",
+      "occurrence": 0
+    },
+    {
+      "id": "deps-import",
+      "depth": 3,
+      "text": "在 build.zig 中挂载依赖",
+      "occurrence": 0
+    },
+    {
+      "id": "c-interop",
+      "depth": 2,
+      "text": "5. 引入 C 源码与 C 库（四种方案怎么选）",
+      "occurrence": 0
+    },
+    {
+      "id": "c-source",
+      "depth": 3,
+      "text": "混编 C 源码 + 系统库",
+      "occurrence": 0
+    },
+    {
+      "id": "c-translate",
+      "depth": 3,
+      "text": "用 translate-c 翻译头文件",
+      "occurrence": 0
+    },
+    {
+      "id": "pro-tips",
+      "depth": 2,
+      "text": "6. 成熟开发者的日常工程技巧",
+      "occurrence": 0
+    },
+    {
+      "id": "pitfalls",
+      "depth": 2,
+      "text": "7. 高频踩坑清单",
+      "occurrence": 0
+    }
+  ],
+  "advanced/comptime": [
+    {
+      "id": "goal",
+      "depth": 2,
+      "text": "1. 我们要做什么，怎么用？",
+      "occurrence": 0
+    },
+    {
+      "id": "apis",
+      "depth": 2,
+      "text": "2. 提前看一眼用到的内建函数",
+      "occurrence": 0
+    },
+    {
+      "id": "lut",
+      "depth": 2,
+      "text": "3. 模式一：编译期生成查表",
+      "occurrence": 0
+    },
+    {
+      "id": "generic",
+      "depth": 2,
+      "text": "4. 模式二：泛型容器 RingBuf(T, cap)",
+      "occurrence": 0
+    },
+    {
+      "id": "reflect",
+      "depth": 2,
+      "text": "5. 模式三：@typeInfo 反射打印结构体",
+      "occurrence": 0
+    },
+    {
+      "id": "tests",
+      "depth": 2,
+      "text": "6. 单元测试验证",
+      "occurrence": 0
+    },
+    {
+      "id": "restraint",
+      "depth": 2,
+      "text": "7. 什么时候该克制？",
+      "occurrence": 0
+    }
+  ],
+  "advanced/std-io-concurrency": [
+    {
+      "id": "async-vs-concurrent",
+      "depth": 2,
+      "text": "1. io.async 与 io.concurrent 怎么选？",
+      "occurrence": 0
+    },
+    {
+      "id": "group",
+      "depth": 2,
+      "text": "2. Io.Group：批量无返回值任务组",
+      "occurrence": 0
+    },
+    {
+      "id": "select",
+      "depth": 2,
+      "text": "3. Io.Select：竞速与按完成顺序收集",
+      "occurrence": 0
+    },
+    {
+      "id": "queue",
+      "depth": 2,
+      "text": "4. Io.Queue(T)：开箱即用的有界 FIFO 队列",
+      "occurrence": 0
+    },
+    {
+      "id": "cancel",
+      "depth": 2,
+      "text": "5. 取消保护与显式取消点",
+      "occurrence": 0
+    },
+    {
+      "id": "pitfalls",
+      "depth": 2,
+      "text": "6. 高频踩坑预警",
+      "occurrence": 0
+    }
+  ],
+  "projects/http-server-prod": [
+    {
+      "id": "diff",
+      "depth": 2,
+      "text": "1. 和「迷你 HTTP 服务器」有什么区别？",
+      "occurrence": 0
+    },
+    {
+      "id": "timeout",
+      "depth": 2,
+      "text": "2. 超时：没有它，背压只是把 503 发给正常用户",
+      "occurrence": 0
+    },
+    {
+      "id": "config",
+      "depth": 2,
+      "text": "3. 配置校验：只查非零等于没查",
+      "occurrence": 0
+    },
+    {
+      "id": "static",
+      "depth": 2,
+      "text": "4. 静态文件：先解码，再校验，拒 dotfile",
+      "occurrence": 0
+    },
+    {
+      "id": "backpressure",
+      "depth": 2,
+      "text": "5. 背压 503：要送达，也不能堵 accept",
+      "occurrence": 0
+    },
+    {
+      "id": "shutdown",
+      "depth": 2,
+      "text": "6. 优雅关闭：顺序对了才不挂死",
+      "occurrence": 0
+    },
+    {
+      "id": "e2e",
+      "depth": 2,
+      "text": "7. 端到端测试：真实端口，全部带 deadline",
+      "occurrence": 0
+    },
+    {
+      "id": "limits",
+      "depth": 2,
+      "text": "8. 已知限制",
+      "occurrence": 0
+    },
+    {
+      "id": "pitfalls",
+      "depth": 2,
+      "text": "9. 踩坑预警",
+      "occurrence": 0
+    }
+  ],
+  "projects/http-server": [
+    {
+      "id": "goal",
+      "depth": 2,
+      "text": "1. 我们要做什么，怎么用？",
+      "occurrence": 0
+    },
+    {
+      "id": "apis",
+      "depth": 2,
+      "text": "2. 提前看一眼标准库 API",
+      "occurrence": 0
+    },
+    {
+      "id": "arch",
+      "depth": 2,
+      "text": "3. 还是老配方：协议层与传输层分开",
+      "occurrence": 0
+    },
+    {
+      "id": "protocol",
+      "depth": 2,
+      "text": "4. 协议层：路由与响应（protocol.zig）",
+      "occurrence": 0
+    },
+    {
+      "id": "server",
+      "depth": 2,
+      "text": "5. 传输层与入口（server.zig / main.zig）",
+      "occurrence": 0
+    },
+    {
+      "id": "tests",
+      "depth": 2,
+      "text": "6. 不用开端口：协议层单测",
+      "occurrence": 0
+    },
+    {
+      "id": "next",
+      "depth": 2,
+      "text": "7. 往生产级再走一步",
+      "occurrence": 0
+    }
+  ],
+  "projects/mini-pi-cli": [
+    {
+      "id": "why-cli",
+      "depth": 2,
+      "text": "1. 为什么先做轻量 CLI，而不是全屏 TUI？",
+      "occurrence": 0
+    },
+    {
+      "id": "args",
+      "depth": 2,
+      "text": "2. CLI 参数解析与 TTY / NO_COLOR 开关",
+      "occurrence": 0
+    },
+    {
+      "id": "renderer",
+      "depth": 2,
+      "text": "3. TerminalRenderer：消费 Event 的轻量 ANSI 渲染器",
+      "occurrence": 0
+    },
+    {
+      "id": "approver",
+      "depth": 2,
+      "text": "4. PromptApprover：[y/N] 默认拒绝的 bash 确认器",
+      "occurrence": 0
+    },
+    {
+      "id": "repl",
+      "depth": 2,
+      "text": "5. 分层 Arena REPL：长会话不再只涨不放",
+      "occurrence": 0
+    },
+    {
+      "id": "tests",
+      "depth": 2,
+      "text": "6. 内存单测覆盖",
+      "occurrence": 0
+    },
+    {
+      "id": "limits",
+      "depth": 2,
+      "text": "7. 已知边界",
+      "occurrence": 0
+    }
+  ],
+  "projects/mini-pi-core": [
+    {
+      "id": "series",
+      "depth": 2,
+      "text": "1. 系列路线与为什么选 pi 风格？",
+      "occurrence": 0
+    },
+    {
+      "id": "flow",
+      "depth": 2,
+      "text": "2. 发送一条 prompt 后，发生了什么？",
+      "occurrence": 0
+    },
+    {
+      "id": "arch",
+      "depth": 2,
+      "text": "3. 核心模块边界（core 层）",
+      "occurrence": 0
+    },
+    {
+      "id": "types",
+      "depth": 2,
+      "text": "4. 消息模型与类型擦除接口",
+      "occurrence": 0
+    },
+    {
+      "id": "loop",
+      "depth": 2,
+      "text": "5. 有界 Agent Loop",
+      "occurrence": 0
+    },
+    {
+      "id": "tests",
+      "depth": 2,
+      "text": "6. 零 API Key 单测：MockProvider 验证多轮工具调用",
+      "occurrence": 0
+    },
+    {
+      "id": "meter",
+      "depth": 2,
+      "text": "7. Meter 与极简 prompt：把「省 token」变成可测量的实验",
+      "occurrence": 0
+    }
+  ],
+  "projects/mini-pi-session": [
+    {
+      "id": "why-jsonl",
+      "depth": 2,
+      "text": "1. 为什么 pi 用 Append-Only JSONL 存会话？",
+      "occurrence": 0
+    },
+    {
+      "id": "store",
+      "depth": 2,
+      "text": "2. SessionStore：尾行修复是闭环，不是容忍",
+      "occurrence": 0
+    },
+    {
+      "id": "e2e",
+      "depth": 2,
+      "text": "3. 端到端联调：mock 必须校验请求，不能假绿",
+      "occurrence": 0
+    },
+    {
+      "id": "next",
+      "depth": 2,
+      "text": "4. 再往真实日常工具走一步",
+      "occurrence": 0
+    }
+  ],
+  "projects/mini-pi-sse": [
+    {
+      "id": "goal",
+      "depth": 2,
+      "text": "1. 这一篇要解决哪两件事？",
+      "occurrence": 0
+    },
+    {
+      "id": "what-is-sse",
+      "depth": 2,
+      "text": "2. 先认识 SSE：它是什么？",
+      "occurrence": 0
+    },
+    {
+      "id": "sse",
+      "depth": 2,
+      "text": "3. SSE 解析：先修长行，再谈健壮性",
+      "occurrence": 0
+    },
+    {
+      "id": "client",
+      "depth": 2,
+      "text": "4. 请求体必须带 tools（OpenAiProvider）",
+      "occurrence": 0
+    },
+    {
+      "id": "tools",
+      "depth": 2,
+      "text": "5. 工具权限模型：三个沙箱 + 一个不是",
+      "occurrence": 0
+    }
+  ],
+  "projects/minigrep": [
+    {
+      "id": "goal",
+      "depth": 2,
+      "text": "1. 我们要做什么，怎么用？",
+      "occurrence": 0
+    },
+    {
+      "id": "apis",
+      "depth": 2,
+      "text": "2. 提前看一眼用到的标准库 API",
+      "occurrence": 0
+    },
+    {
+      "id": "arch",
+      "depth": 2,
+      "text": "3. 为什么要分层，而不是全写进 main.zig？",
+      "occurrence": 0
+    },
+    {
+      "id": "config",
+      "depth": 2,
+      "text": "4. 第一层：参数解析（config.zig）",
+      "occurrence": 0
+    },
+    {
+      "id": "search",
+      "depth": 2,
+      "text": "5. 第二层：核心搜索逻辑（search.zig）",
+      "occurrence": 0
+    },
+    {
+      "id": "main",
+      "depth": 2,
+      "text": "6. 第三层：薄入口（main.zig）",
+      "occurrence": 0
+    },
+    {
+      "id": "tests",
+      "depth": 2,
+      "text": "7. 单元测试：零磁盘 I/O 秒跑验证",
+      "occurrence": 0
+    },
+    {
+      "id": "summary",
+      "depth": 2,
+      "text": "8. 小结",
+      "occurrence": 0
+    }
+  ],
+  "projects/tcp-echo": [
+    {
+      "id": "goal",
+      "depth": 2,
+      "text": "1. 我们要做什么，怎么用？",
+      "occurrence": 0
+    },
+    {
+      "id": "apis",
+      "depth": 2,
+      "text": "2. 提前看一眼用到的标准库 API",
+      "occurrence": 0
+    },
+    {
+      "id": "arch",
+      "depth": 2,
+      "text": "3. 为什么要把协议层和传输层分开？",
+      "occurrence": 0
+    },
+    {
+      "id": "protocol",
+      "depth": 2,
+      "text": "4. 协议层（protocol.zig）：只管怎么对话",
+      "occurrence": 0
+    },
+    {
+      "id": "server",
+      "depth": 2,
+      "text": "5. 传输层（server.zig）：只管连接和并发",
+      "occurrence": 0
+    },
+    {
+      "id": "test",
+      "depth": 2,
+      "text": "6. 不用开端口，直接单测协议层",
+      "occurrence": 0
+    },
+    {
+      "id": "next",
+      "depth": 2,
+      "text": "7. 往生产级再走一步",
+      "occurrence": 0
+    }
+  ],
+  "reading/zine": [
+    {
+      "id": "interning",
+      "depth": 2,
+      "text": "1. 驻留表：用 enum(u32) 句柄消灭满屏字符串指针",
+      "occurrence": 0
+    },
+    {
+      "id": "pathname",
+      "depth": 2,
+      "text": "2. packed struct 组合键 + 零分配 {f} Formatter",
+      "occurrence": 0
+    },
+    {
+      "id": "worker",
+      "depth": 2,
+      "text": "3. tagged union 任务分发 + 单任务 Arena 复用",
+      "occurrence": 0
+    },
+    {
+      "id": "notes",
+      "depth": 2,
+      "text": "4. 读源码顺手记下的小提醒",
+      "occurrence": 0
+    },
+    {
+      "id": "run",
+      "depth": 2,
+      "text": "5. 本地复现",
+      "occurrence": 0
+    }
+  ],
+  "stdlib/allocators": [
+    {
+      "id": "overview",
+      "depth": 2,
+      "text": "1. 核心原则：选对分配器比抠细节更重要",
+      "occurrence": 0
+    },
+    {
+      "id": "safe",
+      "depth": 2,
+      "text": "2. SafeAllocator：开发期抓泄漏神器",
+      "occurrence": 0
+    },
+    {
+      "id": "arena",
+      "depth": 2,
+      "text": "3. ArenaAllocator：一把梭释放的快乐",
+      "occurrence": 0
+    },
+    {
+      "id": "fba",
+      "depth": 2,
+      "text": "4. FixedBufferAllocator 与 BufferFirstAllocator",
+      "occurrence": 0
+    },
+    {
+      "id": "ownership",
+      "depth": 2,
+      "text": "5. 所有权惯例与踩坑",
+      "occurrence": 0
+    }
+  ],
+  "stdlib/concurrency": [
+    {
+      "id": "overview",
+      "depth": 2,
+      "text": "1. 先看清并发工具箱",
+      "occurrence": 0
+    },
+    {
+      "id": "threads",
+      "depth": 2,
+      "text": "2. 创建线程与原子计数",
+      "occurrence": 0
+    },
+    {
+      "id": "mutex",
+      "depth": 2,
+      "text": "3. 用 Io.Mutex 保护临界区",
+      "occurrence": 0
+    },
+    {
+      "id": "condition",
+      "depth": 2,
+      "text": "4. 条件变量：等待“队列非空”",
+      "occurrence": 0
+    },
+    {
+      "id": "thread-pool",
+      "depth": 2,
+      "text": "5. 固定线程池：把 Task 丢进队列",
+      "occurrence": 0
+    },
+    {
+      "id": "pitfalls",
+      "depth": 2,
+      "text": "6. 踩坑预警",
+      "occurrence": 0
+    }
+  ],
+  "stdlib/config": [
+    {
+      "id": "layers",
+      "depth": 2,
+      "text": "1. 四层配置优先级",
+      "occurrence": 0
+    },
+    {
+      "id": "config",
+      "depth": 2,
+      "text": "2. 合并默认值、JSON 文件与环境变量",
+      "occurrence": 0
+    },
+    {
+      "id": "tests",
+      "depth": 2,
+      "text": "3. 测试覆盖：缺失文件、局部覆盖、半更新防护与语义校验",
+      "occurrence": 0
+    },
+    {
+      "id": "ownership",
+      "depth": 2,
+      "text": "4. 接回 main(init) 与所有权提醒",
+      "occurrence": 0
+    }
+  ],
+  "stdlib/containers": [
+    {
+      "id": "arraylist",
+      "depth": 2,
+      "text": "1. ArrayList：默认非托管写法",
+      "occurrence": 0
+    },
+    {
+      "id": "hashmap",
+      "depth": 2,
+      "text": "2. StringHashMap 与 AutoHashMap：key 生命周期最容易踩坑",
+      "occurrence": 0
+    },
+    {
+      "id": "array-hashmap",
+      "depth": 2,
+      "text": "3. 保序哈希表：std.array_hash_map",
+      "occurrence": 0
+    },
+    {
+      "id": "context",
+      "depth": 2,
+      "text": "4. 自定义 HashMap Context",
+      "occurrence": 0
+    },
+    {
+      "id": "more",
+      "depth": 2,
+      "text": "5. 其他常用轻量集合速览",
+      "occurrence": 0
+    }
+  ],
+  "stdlib/data-structures": [
+    {
+      "id": "overview",
+      "depth": 2,
+      "text": "1. 为什么是这两个结构？",
+      "occurrence": 0
+    },
+    {
+      "id": "lru-design",
+      "depth": 2,
+      "text": "2. LRU Cache：HashMap + 双向链表",
+      "occurrence": 0
+    },
+    {
+      "id": "lru-tests",
+      "depth": 2,
+      "text": "3. LRU 测试：命中会刷新顺序",
+      "occurrence": 0
+    },
+    {
+      "id": "task-queue",
+      "depth": 2,
+      "text": "4. 线程安全有界任务队列",
+      "occurrence": 0
+    },
+    {
+      "id": "queue-tests",
+      "depth": 2,
+      "text": "5. 生产者消费者测试",
+      "occurrence": 0
+    },
+    {
+      "id": "pitfalls",
+      "depth": 2,
+      "text": "6. 踩坑预警",
+      "occurrence": 0
+    }
+  ],
+  "stdlib/errors-logging": [
+    {
+      "id": "error-sets",
+      "depth": 2,
+      "text": "1. 先把错误当值看",
+      "occurrence": 0
+    },
+    {
+      "id": "handling",
+      "depth": 2,
+      "text": "2. try / catch / if-else：三种处理姿势",
+      "occurrence": 0
+    },
+    {
+      "id": "defer",
+      "depth": 2,
+      "text": "3. defer 与 errdefer：资源释放的两把锁",
+      "occurrence": 0
+    },
+    {
+      "id": "logging",
+      "depth": 2,
+      "text": "4. 作用域日志：std.log",
+      "occurrence": 0
+    },
+    {
+      "id": "cli",
+      "depth": 2,
+      "text": "5. CLI 顶层错误收口与退出码",
+      "occurrence": 0
+    },
+    {
+      "id": "pitfalls",
+      "depth": 2,
+      "text": "6. 踩坑预警",
+      "occurrence": 0
+    }
+  ],
+  "stdlib/fmt": [
+    {
+      "id": "entries",
+      "depth": 2,
+      "text": "1. 格式化入口：按目标选，别再用旧 API",
+      "occurrence": 0
+    },
+    {
+      "id": "specifiers",
+      "depth": 2,
+      "text": "2. 常用格式说明符速查",
+      "occurrence": 0
+    },
+    {
+      "id": "parse",
+      "depth": 2,
+      "text": "3. 数字解析：parseInt、parseUnsigned、parseFloat",
+      "occurrence": 0
+    },
+    {
+      "id": "custom",
+      "depth": 2,
+      "text": "4. 自定义格式化：pub fn format + {f}",
+      "occurrence": 0
+    }
+  ],
+  "stdlib/fs": [
+    {
+      "id": "paths",
+      "depth": 2,
+      "text": "1. 路径操作先统一用 std.Io.Dir.path",
+      "occurrence": 0
+    },
+    {
+      "id": "dir",
+      "depth": 2,
+      "text": "2. 目录创建、遍历、stat 与常用文件操作",
+      "occurrence": 0
+    },
+    {
+      "id": "ops",
+      "depth": 3,
+      "text": "重命名、复制与删除（注意 io 参数位置）",
+      "occurrence": 0
+    },
+    {
+      "id": "atomic",
+      "depth": 2,
+      "text": "3. 原子写入：别让半截文件污染数据",
+      "occurrence": 0
+    },
+    {
+      "id": "pitfalls",
+      "depth": 2,
+      "text": "4. 踩坑预警",
+      "occurrence": 0
+    }
+  ],
+  "stdlib/http-client": [
+    {
+      "id": "init",
+      "depth": 2,
+      "text": "1. 初始化：std.http.Client 是有状态的连接池",
+      "occurrence": 0
+    },
+    {
+      "id": "fetch",
+      "depth": 2,
+      "text": "2. 最简 GET：client.fetch",
+      "occurrence": 0
+    },
+    {
+      "id": "request",
+      "depth": 2,
+      "text": "3. 完全控制：request → sendBodyComplete → receiveHead",
+      "occurrence": 0
+    },
+    {
+      "id": "test",
+      "depth": 2,
+      "text": "4. 本地 Mock Server 端到端测试",
+      "occurrence": 0
+    },
+    {
+      "id": "pitfalls",
+      "depth": 2,
+      "text": "5. 踩坑与边界",
+      "occurrence": 0
+    }
+  ],
+  "stdlib/io": [
+    {
+      "id": "why-io",
+      "depth": 2,
+      "text": "1. 核心原理：为什么到处都要传 io？",
+      "occurrence": 0
+    },
+    {
+      "id": "stdout",
+      "depth": 2,
+      "text": "2. stdout：直写 vs 带缓冲 Writer",
+      "occurrence": 0
+    },
+    {
+      "id": "memory-writer",
+      "depth": 2,
+      "text": "3. 内存流：定长 fixed 与动态 Allocating",
+      "occurrence": 0
+    },
+    {
+      "id": "files",
+      "depth": 2,
+      "text": "4. 文件读写：整读 vs 流式按行",
+      "occurrence": 0
+    },
+    {
+      "id": "pitfalls",
+      "depth": 2,
+      "text": "5. 踩坑预警",
+      "occurrence": 0
+    }
+  ],
+  "stdlib/json": [
+    {
+      "id": "parse",
+      "depth": 2,
+      "text": "1. 强类型解析：parseFromSlice",
+      "occurrence": 0
+    },
+    {
+      "id": "value",
+      "depth": 2,
+      "text": "2. 动态 JSON：std.json.Value",
+      "occurrence": 0
+    },
+    {
+      "id": "stringify",
+      "depth": 2,
+      "text": "3. 序列化：Stringify.value、valueAlloc 与流式写入",
+      "occurrence": 0
+    },
+    {
+      "id": "custom",
+      "depth": 2,
+      "text": "4. 自定义序列化：jsonStringify",
+      "occurrence": 0
+    },
+    {
+      "id": "pitfalls",
+      "depth": 2,
+      "text": "5. 踩坑与安全边界",
+      "occurrence": 0
+    }
+  ],
+  "stdlib/mem": [
+    {
+      "id": "model",
+      "depth": 2,
+      "text": "1. 心智模型：字符串就是 []const u8",
+      "occurrence": 0
+    },
+    {
+      "id": "search",
+      "depth": 2,
+      "text": "2. 比较、查找与裁剪",
+      "occurrence": 0
+    },
+    {
+      "id": "split",
+      "depth": 2,
+      "text": "3. 切分 split vs 分词 tokenize",
+      "occurrence": 0
+    },
+    {
+      "id": "alloc",
+      "depth": 2,
+      "text": "4. 拼接、替换与 C 字符串",
+      "occurrence": 0
+    },
+    {
+      "id": "ascii",
+      "depth": 2,
+      "text": "5. std.ascii：只针对 0–127 字节的文本工具",
+      "occurrence": 0
+    },
+    {
+      "id": "bytes",
+      "depth": 2,
+      "text": "6. 字节序读写与 Allocator 接口",
+      "occurrence": 0
+    }
+  ],
+  "stdlib/net": [
+    {
+      "id": "model",
+      "depth": 2,
+      "text": "1. 心智模型：先解析地址，再按模式打开 Socket",
+      "occurrence": 0
+    },
+    {
+      "id": "tcp",
+      "depth": 2,
+      "text": "2. TCP 最小闭环：监听、连接与流式读写",
+      "occurrence": 0
+    },
+    {
+      "id": "udp",
+      "depth": 2,
+      "text": "3. UDP 最小闭环：无连接数据报",
+      "occurrence": 0
+    },
+    {
+      "id": "compare",
+      "depth": 2,
+      "text": "4. TCP vs UDP 怎么选",
+      "occurrence": 0
+    },
+    {
+      "id": "pitfalls",
+      "depth": 2,
+      "text": "5. 踩坑预警",
+      "occurrence": 0
+    }
+  ],
+  "stdlib/process": [
+    {
+      "id": "args-env",
+      "depth": 2,
+      "text": "1. 读取当前进程的参数与环境变量",
+      "occurrence": 0
+    },
+    {
+      "id": "run",
+      "depth": 2,
+      "text": "2. std.process.run：执行命令并捕获输出",
+      "occurrence": 0
+    },
+    {
+      "id": "options",
+      "depth": 2,
+      "text": "3. 没有 Shell：安全边界与 cwd / 环境白名单 / 超时",
+      "occurrence": 0
+    },
+    {
+      "id": "spawn",
+      "depth": 2,
+      "text": "4. std.process.spawn：流式管道与实时交互",
+      "occurrence": 0
+    },
+    {
+      "id": "pitfalls",
+      "depth": 2,
+      "text": "5. 踩坑预警",
+      "occurrence": 0
+    }
+  ],
+  "stdlib/testing": [
+    {
+      "id": "assertions",
+      "depth": 2,
+      "text": "1. 断言工具箱",
+      "occurrence": 0
+    },
+    {
+      "id": "table-driven",
+      "depth": 2,
+      "text": "2. 表驱动测试：一组输入一次跑完",
+      "occurrence": 0
+    },
+    {
+      "id": "memory-io",
+      "depth": 2,
+      "text": "3. 内存流测 I/O：不碰磁盘",
+      "occurrence": 0
+    },
+    {
+      "id": "tmpdir",
+      "depth": 2,
+      "text": "4. 文件系统测试：std.testing.tmpDir",
+      "occurrence": 0
+    },
+    {
+      "id": "alloc-fail",
+      "depth": 2,
+      "text": "5. 分配失败与泄漏检测",
+      "occurrence": 0
+    },
+    {
+      "id": "deterministic",
+      "depth": 2,
+      "text": "6. 时间、随机等不确定因素：抽成纯函数",
+      "occurrence": 0
+    },
+    {
+      "id": "pitfalls",
+      "depth": 2,
+      "text": "7. 常用命令与踩坑预警",
+      "occurrence": 0
+    }
+  ],
+  "syntax": [
+    {
+      "id": "s1",
+      "depth": 2,
+      "text": "1. CLI 与最小 build.zig",
+      "occurrence": 0
+    },
+    {
+      "id": "s2",
+      "depth": 2,
+      "text": "2. 入口 main(init) 与标准输出",
+      "occurrence": 0
+    },
+    {
+      "id": "s3",
+      "depth": 2,
+      "text": "3. 变量、特殊类型与运算",
+      "occurrence": 0
+    },
+    {
+      "id": "s4",
+      "depth": 2,
+      "text": "4. 控制流、switch 与 defer",
+      "occurrence": 0
+    },
+    {
+      "id": "s5",
+      "depth": 2,
+      "text": "5. 函数与 C ABI",
+      "occurrence": 0
+    },
+    {
+      "id": "s6",
+      "depth": 2,
+      "text": "6. 错误与 Optional",
+      "occurrence": 0
+    },
+    {
+      "id": "s7",
+      "depth": 2,
+      "text": "7. 复合类型：数组、切片、struct、enum 与 union",
+      "occurrence": 0
+    },
+    {
+      "id": "layout",
+      "depth": 2,
+      "text": "8. 内存布局：packed struct、extern struct 与 opaque",
+      "occurrence": 0
+    },
+    {
+      "id": "pointers",
+      "depth": 2,
+      "text": "9. 指针、修饰符与 *anyopaque 类型擦除",
+      "occurrence": 0
+    },
+    {
+      "id": "anyopaque",
+      "depth": 3,
+      "text": "*anyopaque 与接口（vtable）模式",
+      "occurrence": 0
+    },
+    {
+      "id": "field-parent-ptr",
+      "depth": 3,
+      "text": "@fieldParentPtr：从成员指针反推宿主结构体",
+      "occurrence": 0
+    },
+    {
+      "id": "s8",
+      "depth": 2,
+      "text": "10. 分配器与容器",
+      "occurrence": 0
+    },
+    {
+      "id": "s9",
+      "depth": 2,
+      "text": "11. 字符串与格式化",
+      "occurrence": 0
+    },
+    {
+      "id": "s10",
+      "depth": 2,
+      "text": "12. 文件与 stdin（std.Io）",
+      "occurrence": 0
+    },
+    {
+      "id": "s11",
+      "depth": 2,
+      "text": "13. JSON 与测试",
+      "occurrence": 0
+    },
+    {
+      "id": "s12",
+      "depth": 2,
+      "text": "14. comptime、泛型与反射",
+      "occurrence": 0
+    },
+    {
+      "id": "builtins",
+      "depth": 2,
+      "text": "15. 常用内建函数速查",
+      "occurrence": 0
+    },
+    {
+      "id": "s13",
+      "depth": 2,
+      "text": "16. C 互操作",
+      "occurrence": 0
+    },
+    {
+      "id": "s14",
+      "depth": 2,
+      "text": "17. 并发、原子、随机与时间",
+      "occurrence": 0
+    },
+    {
+      "id": "s15",
+      "depth": 2,
+      "text": "18. 高频易错点",
+      "occurrence": 0
+    }
+  ]
+}

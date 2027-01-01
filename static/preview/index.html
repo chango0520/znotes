@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta http-equiv="refresh" content="0; url=/znotes/" />
+  <meta name="robots" content="noindex" />
+  <link rel="canonical" href="https://chango0520.github.io/znotes/" />
+  <title>ZNotes 已正式上线</title>
+  <style>
+    body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:system-ui,'PingFang SC','Microsoft YaHei',sans-serif;background:#0c0c0e;color:#fafafa;padding:1.5rem}
+    main{max-width:26rem;border:1px solid #29292e;border-radius:16px;padding:1.5rem;background:#151518}
+    h1{margin:0 0 .6rem;font-size:1.25rem}
+    p{margin:0 0 1rem;color:#a6a6b0;line-height:1.7}
+    a{color:#ffb42c;text-decoration:none;font-weight:600}
+  </style>
+  <script>
+    const sub = location.pathname.replace(/^\/znotes\/preview\/?/, '');
+    const target = '/znotes/' + sub + location.search + location.hash;
+    if (location.pathname !== target) location.replace(target);
+  </script>
+</head>
+<body>
+  <main>
+    <h1>预览版已转正</h1>
+    <p>ZNotes 新版已正式发布到主站，正在自动跳转。</p>
+    <a href="/znotes/">前往 ZNotes 正式站 →</a>
+  </main>
+</body>
+</html>

@@ -1,0 +1,4 @@
+---
+import { base, brandBadge, isPreview } from '../catalog.mjs';
+---
+<a class="brand" href={base} aria-label={isPreview ? 'ZNotes 预览首页' : 'ZNotes 首页'}><img src={`${base}mark.svg`} alt="" width="30" height="30" />ZNotes {brandBadge && <small>{brandBadge}</small>}</a>

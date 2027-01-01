@@ -7,72 +7,59 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: "pages"
   cancel-in-progress: false
 
 jobs:
-  # Phase 2 full equivalent preview. Keep the tested preview pinned and isolated from the Zine source.
-  preview:
-    permissions:
-      contents: read
+  build:
+    name: build (starlight)
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 8cdc91063f228b6b9d9657b55ad1d4ead821411c
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Build the full Phase 2 Starlight preview
-        working-directory: preview
-        run: |
-          npm ci --no-audit --no-fund
-          npm run build
-          test -s dist/index.html && test -s dist/llms.txt
-      - uses: actions/upload-artifact@v4
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Check config, catalog, anchors, and examples
+        run: npm run check:config
+      - name: Build Starlight site, export Markdown, and verify HTML
+        run: npm run build
+      - name: Upload built site artifact
+        uses: actions/upload-artifact@v4
         with:
-          name: starlight-static
-          path: preview/dist/
+          name: starlight-site
+          path: dist/
           if-no-files-found: error
           retention-days: 1
 
   deploy:
-    needs: preview
+    name: deploy (github pages)
+    needs: build
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Setup Zig
-        uses: mlugg/setup-zig@v2
-        with:
-          version: 0.17.1
-      - name: Generate search index
-        run: zig run tools/gen_search_index.zig
-      - name: Setup Zine
-        uses: kristoff-it/setup-zine@v2
-      - name: Build
-        run: zine release
-      - name: Add preview without replacing Zine pages
+      - name: Download built site artifact
         uses: actions/download-artifact@v4
         with:
-          name: starlight-static
-          path: public/preview/
+          name: starlight-site
+          path: _site
       - name: Setup Pages
         uses: actions/configure-pages@v5
-      - name: Upload artifact
+      - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: 'public'
+          path: _site
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4

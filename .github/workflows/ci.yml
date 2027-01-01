@@ -35,22 +35,37 @@ jobs:
         run: zig build check test run --summary all -- hello
 
   site:
-    name: site (zine build)
+    name: site (starlight build + browser)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Setup Zig
-        uses: mlugg/setup-zig@v2
         with:
-          version: 0.17.1
-      - name: Check & test search index generator
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Check config, catalog, anchors, and examples
+        run: npm run check:config
+      - name: Build Starlight site, export Markdown, and verify HTML
+        run: npm run build
+      - name: Set up Chromium and Chinese fonts
         run: |
-          zig fmt --check tools/gen_search_index.zig
-          zig test tools/gen_search_index.zig
-      - name: Generate search index
-        run: zig run tools/gen_search_index.zig
-      - name: Setup Zine
-        uses: kristoff-it/setup-zine@v2
-      - name: Build site (check only, no deploy)
-        run: zine release
+          sudo apt-get update -qq && sudo apt-get install -y fonts-noto-cjk
+          npx playwright install chromium --only-shell
+      - name: Verify mobile and desktop in Chromium
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/www"
+          ln -s "$PWD/dist" "$RUNNER_TEMP/www/znotes"
+          python3 -m http.server 4173 --bind 127.0.0.1 --directory "$RUNNER_TEMP/www" &
+          trap 'kill $!' EXIT
+          npm run check:browser
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: site-screenshots
+          path: shots
+          retention-days: 7

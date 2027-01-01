@@ -1,5 +1,7 @@
-public/
-.zine-cache/
+node_modules/
+dist/
+.astro/
+shots/
 .zig-cache/
 zig-out/
-assets/search-index.json
+.DS_Store

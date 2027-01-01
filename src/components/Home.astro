@@ -1,0 +1,50 @@
+---
+import Stack from './Stack.astro';
+import {
+  articles,
+  base,
+  phaseLabel,
+  readingRoutes,
+  sections,
+  zigVersion,
+} from '../catalog.mjs';
+---
+<div class="landing">
+  <section class="lead">
+    <div class="pitch">
+      <div class="eyebrow"><i></i>ZIG {zigVersion} <span>/</span> 中文开发手册</div>
+      <h1 id="_top">写好 <em>Zig</em>，<br/>从理解它开始。</h1>
+      <p>查一段语法，弄懂一次分配，再动手写一个 Agent。<br class="wide" />全站 {articles.length} 篇均附对应 Zig 源码和测试命令。</p>
+      <div class="actions"><a href={`${base}stdlib/allocators/`}>开始阅读 <span>→</span></a><a href={`${base}syntax/`}>语法速查</a></div>
+    </div>
+    <Stack />
+  </section>
+  <section class="shelf" aria-label="阅读路线">
+    <div class="shelf-head"><h2>阅读路线</h2><a href={`${base}stdlib/`}>全部目录 →</a></div>
+    <div class="choices">{readingRoutes.map((r, i) => (
+      <div class="route-card">
+        <a class="route-main" href={`${base}${r.steps[0].slug}/`}>
+          <div class="line"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d={r.icon} /></svg><small>0{i + 1} / {r.tag}</small><span>→</span></div>
+          <h3>{r.title}</h3>
+          <p>{r.blurb}</p>
+        </a>
+        <div class="route-steps" aria-label={`${r.tag}推荐顺序`}>
+          {r.steps.map((step, idx) => (
+            <>
+              <a href={`${base}${step.slug}/`}>{step.label}</a>
+              {idx < r.steps.length - 1 && <span aria-hidden="true">→</span>}
+            </>
+          ))}
+        </div>
+      </div>
+    ))}</div>
+    <nav class="section-strip" aria-label="按分区浏览">
+      <span class="strip-label">分区</span>
+      <a href={`${base}syntax/`}>语法速查 <small>1</small></a>
+      {sections.map((s) => (
+        <a href={`${base}${s.slug}/`}>{s.label} <small>{articles.filter((a) => a.slug.startsWith(`${s.slug}/`)).length}</small></a>
+      ))}
+    </nav>
+  </section>
+  <footer class="foot"><span>ZNotes <span>/</span> {phaseLabel}</span><a href={`${base}llms.txt`}>llms.txt ↗</a></footer>
+</div>
