@@ -12,7 +12,7 @@ const fontFaceCss = [
   `@font-face{font-family:JetBrains;font-weight:700;src:url('${base}fonts/JetBrainsMono-Bold.woff2') format('woff2');font-display:swap}`,
 ].join('\n');
 
-const prefetchScript = `(()=>{const b=${JSON.stringify(base)},p=['pagefind/pagefind.js','pagefind/pagefind-entry.json'];let d=false;const w=()=>{if(d)return;d=true;for(const f of p)fetch(b+f,{priority:'low'}).catch(()=>{});};addEventListener('pointerdown',e=>{if(e.target?.closest?.('site-search [data-open-modal]'))w()},{passive:true,capture:true});(window.requestIdleCallback||setTimeout)(w,1200)})();`;
+const prefetchScript = `(()=>{const b=${JSON.stringify(base)},p=['pagefind/pagefind.js','pagefind/pagefind-entry.json'];let d=false;const w=()=>{if(d)return;d=true;for(const f of p)fetch(b+f,{priority:'low'}).catch(()=>{});};addEventListener('pointerdown',e=>{if(e.target?.closest?.('site-search [data-open-modal]'))w()},{passive:true,capture:true});window.requestIdleCallback?requestIdleCallback(w,{timeout:1200}):setTimeout(w,1200)})();`;
 
 const head = [
   { tag: 'style', content: fontFaceCss },
